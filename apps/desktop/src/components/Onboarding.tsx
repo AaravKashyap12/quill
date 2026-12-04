@@ -19,11 +19,14 @@ import { formatHotkey } from "../defaults";
 import {
   describeSetupPath,
   recommendSpeechModel,
+  fluidModel,
+  speechModelLabel,
   type SetupLanguage,
   type SetupPriority,
   type SetupScribeRoute,
   type SetupSpeechRoute,
 } from "../onboarding";
+import { speechSelectionLabel } from "../speechSetup";
 import { openExternal } from "../tauri";
 import type {
   AppSettings,
@@ -373,7 +376,7 @@ export function Onboarding({
                 slower computers, but sends only the named data.
               </p>
               <fieldset className="onboarding-fieldset">
-                <legend>Speech recognition</legend>
+                <legend>Transcription</legend>
                 <div className={`onboarding-options ${appleAvailable ? "is-two" : "is-three"}`}>
                   <label
                     className={speechRoute === "local" ? "is-selected" : ""}
@@ -387,15 +390,15 @@ export function Onboarding({
                     <span className="option-icon">
                       <HardDrive size={17} aria-hidden="true" />
                     </span>
-                    <strong>On this device</strong>
-                    <small>Private, with text inserted when you stop</small>
+                    <strong>On-device model</strong>
+                    <small>{profile.fluidSupported ? `Recommended on this Mac · ${fluidModel.label}, ${fluidModel.sizeLabel} download` : "Private, with text inserted when you stop"}</small>
                   </label>
                   {appleAvailable && (
                     <label className={speechRoute === "apple" ? "is-selected" : ""}>
                       <input type="radio" name="speech-route" checked={speechRoute === "apple"} onChange={() => setSpeechRoute("apple")} />
                       <span className="option-icon"><Mic2 size={17} aria-hidden="true" /></span>
                       <strong>Apple Speech</strong>
-                      <small>Use this Mac’s default speech language on-device</small>
+                      <small>Uses your Mac’s speech language. No Quill model download.</small>
                     </label>
                   )}
                   <label
@@ -425,7 +428,7 @@ export function Onboarding({
                     <span className="option-icon">
                       <Sparkles size={17} aria-hidden="true" />
                     </span>
-                    <strong>Gemini quality</strong>
+                    <strong>Gemini Cloud</strong>
                     <small>25 free transcriptions a day</small>
                   </label>
                 </div>
@@ -604,7 +607,7 @@ export function Onboarding({
                     ? "Download paused."
                     : speech.phase === "downloading"
                       ? "Downloading your voice model."
-                      : "Fit speech to this computer."}
+                      : "Choose a transcription model."}
               </h1>
               {speech.phase === "missing" || speech.phase === "checking" ? (
                 <>
@@ -650,7 +653,7 @@ export function Onboarding({
                           <Languages size={17} aria-hidden="true" />
                         </span>
                         <strong>Multiple languages</strong>
-                        <small>Detects the language you speak</small>
+                        <small>{profile.fluidSupported ? "For languages outside Fluid’s 25 European languages, choose Faster or Accuracy below." : "Detects the language you speak"}</small>
                       </label>
                     </div>
                   </fieldset>
@@ -660,7 +663,7 @@ export function Onboarding({
                       {(
                         [
                           ["fast", "Faster", "Lightest load", Zap],
-                          ["balanced", "Balanced", "Recommended", Gauge],
+                          ["balanced", "Balanced", profile.fluidSupported ? fluidModel.label : "Recommended", Gauge],
                           [
                             "accurate",
                             "Accuracy",
@@ -694,7 +697,7 @@ export function Onboarding({
                       computer
                     </span>
                     <strong>
-                      {recommendation.id} · {recommendation.sizeLabel}
+                      {speechModelLabel(recommendation.id)} · {recommendation.sizeLabel}
                     </strong>
                     <p>{recommendation.reason}</p>
                   </div>
@@ -702,10 +705,10 @@ export function Onboarding({
               ) : (
                 <p className="onboarding-lede compact">
                   {speech.phase === "ready"
-                    ? `${speech.modelId} is installed and selected.`
+                    ? `${speechModelLabel(speech.modelId)} is installed and selected.`
                     : speech.phase === "error"
                       ? (speech.error ?? "Quill could not finish the download.")
-                      : `Downloading ${speech.modelId}. Keep Quill open until it finishes.`}
+                      : `Downloading ${speechModelLabel(speech.modelId)}. Keep Quill open until it finishes.`}
                 </p>
               )}
               {speech.phase === "downloading" ? (
@@ -720,7 +723,7 @@ export function Onboarding({
                   <div
                     className="setup-progress"
                     role="progressbar"
-                    aria-label={`Downloading ${speech.modelId}`}
+                    aria-label={`Downloading ${speechModelLabel(speech.modelId)}`}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={percent}
@@ -763,7 +766,7 @@ export function Onboarding({
                     type="button"
                     onClick={() => void beginDownload()}
                   >
-                    Download {recommendation.sizeLabel}{" "}
+                    Download {speechModelLabel(recommendation.id)} ({recommendation.sizeLabel}){" "}
                     <ArrowRight size={14} aria-hidden="true" />
                   </button>
                 ) : null}
@@ -859,8 +862,8 @@ export function Onboarding({
                 You’re ready to speak.
               </h1>
               <p className="onboarding-lede compact">
-                Try a shortcut below. Quill will type into this field, just as
-                it will in your other apps.
+                Quill uses {speechSelectionLabel(settings)} to transcribe your voice.
+                You can change it in Voice → Transcription.
               </p>
               <dl className="onboarding-shortcuts">
                 <div>

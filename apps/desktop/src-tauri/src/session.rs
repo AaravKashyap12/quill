@@ -842,7 +842,12 @@ impl ActiveSession {
                     if let Some(provider) = failed_recording_provider(
                         self.settings.transcription_provider,
                         self.settings.keep_recovery_audio,
-                    ) {
+                    )
+                    .or_else(|| {
+                        (self.settings.keep_recovery_audio
+                            && matches!(runtime, TranscriptionRuntime::Fluid(_)))
+                        .then_some("local")
+                    }) {
                         let _ = recovery::write_transcript(
                             &self.recovery_id,
                             self.mode,
@@ -859,9 +864,7 @@ impl ActiveSession {
                             true,
                         );
                         let _ = recovery::mark_provider_failure(&self.recovery_id, provider);
-                    } else if self.settings.transcription_provider == TranscriptionProvider::Apple
-                        && self.transcript.trim().is_empty()
-                    {
+                    } else if !runtime.supports_rolling() && self.transcript.trim().is_empty() {
                         // Audio retention is off and this final-only session has no text to recover.
                         let _ = recovery::clear_if_matches(&self.recovery_id);
                     }

@@ -106,9 +106,11 @@ export async function getProviderKeyStatus(provider: CloudProvider, requestAcces
   }
 }
 
-export async function getMacosAccessibilityStatus(): Promise<boolean> {
-  if (!isTauri()) return false;
-  return invoke<boolean>("get_macos_accessibility_status");
+interface AccessibilityStatus { granted: boolean; appPath: string | null }
+
+export async function getMacosAccessibilityStatus(): Promise<AccessibilityStatus> {
+  if (!isTauri()) return { granted: false, appPath: null };
+  return invoke<AccessibilityStatus>("get_macos_accessibility_status");
 }
 
 export async function requestMacosAccessibility(): Promise<boolean> {

@@ -93,6 +93,7 @@ export interface ProviderKeyStatus {
 }
 
 export interface SystemProfile {
+  fluidSupported?: boolean;
   totalMemoryBytes: number;
   availableMemoryBytes: number;
   logicalCpuCount: number;

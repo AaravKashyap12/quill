@@ -13,7 +13,7 @@ import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
 import { BrandMark } from "./components/BrandMark";
 import { isScribeReady } from "./scribe";
-import { speechSetupFor } from "./speechSetup";
+import { speechSelectionLabel, speechSetupFor } from "./speechSetup";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
 import {
   FirstRunSetup,
@@ -26,6 +26,7 @@ import { Onboarding } from "./components/Onboarding";
 import { defaultSettings, initialRuntimeStatus } from "./defaults";
 import {
   cleanupProviderForSetup,
+  fluidModel,
   modelDownloadBytes,
   type SetupScribeRoute,
   type SetupSpeechRoute,
@@ -221,7 +222,7 @@ function SettingsApp() {
       }
 
       let next = loaded;
-      const languageModels = modelsForLanguage(loaded.language);
+      const languageModels = modelsForLanguage(loaded.language, profile.fluidSupported);
       const selectedModelIsUsable =
         installed.includes(loaded.whisperModel) &&
         languageModels.some((model) => model.id === loaded.whisperModel);
@@ -350,17 +351,21 @@ function SettingsApp() {
     };
   }, []);
 
-  const update = useCallback(
-    <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-      if (key === "transcriptionProvider" || key === "whisperModel" || key === "language") {
+  const updateDraft = useCallback(
+    (changes: Partial<AppSettings>) => {
+      if ("transcriptionProvider" in changes || "whisperModel" in changes || "language" in changes) {
         setupGeneration.current += 1;
-        setSpeechSetup(speechSetupFor({ ...settings, [key]: value }, installedModels.current, cloudStatuses));
+        setSpeechSetup(speechSetupFor({ ...settings, ...changes }, installedModels.current, cloudStatuses));
       }
-      setSettings((current) => ({ ...current, [key]: value }));
+      setSettings((current) => ({ ...current, ...changes }));
       setDirty(true);
       setSaved(false);
     },
     [settings, cloudStatuses],
+  );
+  const update = useCallback(
+    <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => updateDraft({ [key]: value }),
+    [updateDraft],
   );
 
   function updateHotkey(mode: Mode, value: HotkeyConfig) {
@@ -548,9 +553,9 @@ function SettingsApp() {
     setSection("voice");
     if (target === "scribe") void refreshProviders();
     window.setTimeout(() => {
-      document
-        .getElementById(target === "scribe" ? "scribe-title" : "recognition-title")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const heading = document.getElementById(target === "scribe" ? "scribe-title" : "recognition-title");
+      heading?.scrollIntoView({ block: "start" });
+      if (target === "speech") heading?.focus({ preventScroll: true });
     }, 80);
   }
 
@@ -674,7 +679,7 @@ function SettingsApp() {
           <div className="sidebar-privacy">
             <LockKeyhole size={14} />
             <span>
-              {["groq", "gemini"].includes(settings.transcriptionProvider) || settings.cleanupProvider === "gemini"
+              {["groq", "gemini"].includes(savedSettings.current.transcriptionProvider) || savedSettings.current.cleanupProvider === "gemini"
                 ? "Cloud is used only for selected providers"
                 : "Processing stays on this device"}
             </span>
@@ -707,6 +712,8 @@ function SettingsApp() {
           {section === "general" ? (
             <GeneralView
               settings={settings}
+              speechLabel={speechSelectionLabel(savedSettings.current)}
+              onOpenTranscription={() => openVoiceSetup("speech")}
               update={update}
               onHotkey={updateHotkey}
               onPreview={showPreview}
@@ -714,8 +721,11 @@ function SettingsApp() {
           ) : null}
           {section === "voice" ? (
             <VoiceView
+              fluidSupported={systemProfile?.fluidSupported}
               appleAvailable={appleAvailable === true}
               settings={settings}
+              savedSettings={savedSettings.current}
+              onSelectFluid={() => updateDraft({ transcriptionProvider: "local", whisperModel: fluidModel.id })}
               update={update}
               providers={providers}
               cloudStatuses={cloudStatuses}

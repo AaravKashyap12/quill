@@ -19,7 +19,7 @@ vi.mock("react", async (original) => ({
   useEffect: (effect: () => void | (() => void)) => { harness.effects.push(effect); },
 }));
 vi.mock("../tauri", () => ({
-  getMacosAccessibilityStatus: vi.fn(async () => false),
+  getMacosAccessibilityStatus: vi.fn(async () => ({ granted: false, appPath: null })),
   requestMacosAccessibility: vi.fn(async () => false),
   openMacosAccessibilitySettings: vi.fn(async () => {}),
 }));
@@ -41,7 +41,7 @@ function button(node: ReactElement | null, label?: string): { onClick: () => Pro
 beforeEach(() => {
   harness.states = []; harness.cursor = 0; harness.effects = []; harness.focus = null;
   vi.clearAllMocks();
-  vi.mocked(native.getMacosAccessibilityStatus).mockResolvedValue(false);
+  vi.mocked(native.getMacosAccessibilityStatus).mockResolvedValue({ granted: false, appPath: "/Users/test/Builds/Quill.app" });
   vi.mocked(native.openMacosAccessibilitySettings).mockResolvedValue(undefined);
   vi.stubGlobal("window", {
     location: { search: "?platform=mac" },
@@ -64,7 +64,7 @@ it("checks passively on mount and focus; only Enable requests OS consent", async
   harness.focus!();
   expect(native.requestMacosAccessibility).toHaveBeenCalledOnce();
   expect(native.getMacosAccessibilityStatus).toHaveBeenCalledTimes(3);
-  vi.mocked(native.getMacosAccessibilityStatus).mockResolvedValue(true);
+  vi.mocked(native.getMacosAccessibilityStatus).mockResolvedValue({ granted: true, appPath: "/Users/test/Builds/Quill.app" });
   harness.focus!();
   await vi.waitFor(() => expect(render()).toBeNull());
   for (const cleanup of cleanups) cleanup?.();
@@ -85,12 +85,14 @@ it("explains how to recover when Check access still reports denied", async () =>
   await vi.waitFor(() => expect(render()).not.toBeNull());
   await button(render()).onClick();
   await button(render()).onClick();
+  harness.focus!();
+  await Promise.resolve();
   const html = renderToStaticMarkup(render());
-  expect(html).toContain("Access is still off for this copy of Quill.");
-  expect(html).toContain("/Applications/Quill.app");
+  expect(html).toContain("macOS still reports that this copy needs access.");
+  expect(html).toContain("/Users/test/Builds/Quill.app");
+  expect(html).not.toContain("/Applications/Quill.app");
   expect(html).toContain("Quit Quill from the menu-bar icon");
   expect(html).toContain("Cmd+Q keeps Quill running in the background");
-  expect(html).toContain("remove only Quill");
   expect(native.requestMacosAccessibility).toHaveBeenCalledOnce();
 });
 

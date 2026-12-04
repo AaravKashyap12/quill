@@ -11,6 +11,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { LocalScribeModel } from "../components/LocalScribeModel";
 import { LanguageCombobox } from "../components/LanguageCombobox";
 import { detectPlatform } from "../platform";
+import { speechSelectionLabel } from "../speechSetup";
 import { ProviderBadge } from "../components/ProviderBadge";
 import { SettingRow } from "../components/SettingRow";
 import { Switch } from "../components/Switch";
@@ -46,6 +47,8 @@ import {
   setProviderKey,
   testProviderConnection,
 } from "../tauri";
+
+import { fluidLanguages, fluidModel } from "../onboarding";
 
 const CUDA_RUNTIME_ID = "cuda-runtime-windows-x64";
 
@@ -191,17 +194,23 @@ const whisperModels: readonly WhisperModelInfo[] = [
   },
 ];
 
+const fluidInfo: WhisperModelInfo = {
+  ...fluidModel, fileSize: fluidModel.sizeLabel, hardware: "Apple Silicon",
+  fit: "On-device dictation in 25 European languages", speed: "Fast", accuracy: "Strong",
+  multilingual: true, languages: fluidLanguages,
+};
+
 export function modelsForLanguage(
   language: string,
+  fluidSupported = false,
 ): readonly WhisperModelInfo[] {
-  if (language === "en") {
-    return whisperModels.filter((model) => !model.multilingual);
-  }
-  return whisperModels.filter(
+  const fluid = fluidSupported && (language === "auto" || fluidLanguages.includes(language)) ? [fluidInfo] : [];
+  if (language === "en") return [...fluid, ...whisperModels.filter((model) => !model.multilingual)];
+  return [...fluid, ...whisperModels.filter(
     (model) =>
       model.multilingual &&
       (language === "auto" || model.languages.includes(language)),
-  );
+  )];
 }
 
 function pairedModelId(modelId: string, language: string): string | null {
@@ -221,8 +230,9 @@ export function preferredModelForLanguage(
   currentModelId: string,
   installedModels: readonly string[],
   excludedModelId?: string,
+  fluidSupported = false,
 ): WhisperModelInfo {
-  const eligible = modelsForLanguage(language).filter(
+  const eligible = modelsForLanguage(language, fluidSupported).filter(
     (model) => model.id !== excludedModelId,
   );
   const current = eligible.find((model) => model.id === currentModelId);
@@ -406,8 +416,11 @@ export function emptyStyleProfile(targetApp: TargetApp): StyleProfile {
 }
 
 interface VoiceViewProps {
+  fluidSupported?: boolean;
   appleAvailable?: boolean;
   settings: AppSettings;
+  savedSettings: AppSettings;
+  onSelectFluid: () => void;
   update: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   providers: ProviderStatus[];
   cloudStatuses: ProviderKeyStatus[];
@@ -416,8 +429,11 @@ interface VoiceViewProps {
 }
 
 export function VoiceView({
+  fluidSupported = false,
   appleAvailable,
   settings,
+  savedSettings,
+  onSelectFluid,
   update,
   providers,
   cloudStatuses,
@@ -473,32 +489,26 @@ export function VoiceView({
   }, [platform]);
 
   const visibleModels = useMemo(
-    () => modelsForLanguage(settings.language),
-    [settings.language],
+    () => modelsForLanguage(settings.language, fluidSupported),
+    [settings.language, fluidSupported],
   );
 
-  const activeModel = useMemo(
-    () =>
-      whisperModels.find((m) => m.id === settings.whisperModel) ??
-      preferredModelForLanguage(
-        settings.language,
-        settings.whisperModel,
-        installedModels,
-      ),
-    [installedModels, settings.language, settings.whisperModel],
+  const activeModel = preferredModelForLanguage(
+    settings.language, settings.whisperModel, installedModels, undefined, fluidSupported,
   );
+  const currentSpeech = speechSelectionLabel(savedSettings);
+  const selectedSpeech = speechSelectionLabel(settings);
+  const fluidCompatible = visibleModels.some((model) => model.id === fluidModel.id);
+  const fluidInstalled = installedModels.includes(fluidModel.id);
+  const fluidSelected = settings.transcriptionProvider === "local" && settings.whisperModel === fluidModel.id;
+  const fluidDownload = downloads[fluidModel.id];
+  const fluidPercent = fluidDownload
+    ? Math.min(100, Math.round((fluidDownload.bytesDownloaded / (fluidDownload.bytesTotal || fluidModel.bytes)) * 100))
+    : 0;
 
   useEffect(() => {
-    if (!modelsScanned) return;
-    const preferred = preferredModelForLanguage(
-      settings.language,
-      settings.whisperModel,
-      installedModels,
-    );
-    if (preferred.id !== settings.whisperModel) {
-      update("whisperModel", preferred.id);
-    }
-  }, [installedModels, modelsScanned, settings.language, settings.whisperModel, update]);
+    if (modelsScanned && activeModel.id !== settings.whisperModel) update("whisperModel", activeModel.id);
+  }, [modelsScanned, activeModel.id, settings.whisperModel, update]);
 
   useEffect(() => {
     void listAudioInputDevices().then(setInputDevices);
@@ -657,7 +667,7 @@ export function VoiceView({
         settings.language,
         id,
         remainingInstalled,
-        id,
+        id, fluidSupported,
       );
       update("whisperModel", fallback.id);
     }
@@ -711,7 +721,7 @@ export function VoiceView({
     const preferred = preferredModelForLanguage(
       language,
       settings.whisperModel,
-      installedModels,
+      installedModels, undefined, fluidSupported,
     );
     update("language", language);
     if (preferred.id !== settings.whisperModel) {
@@ -901,14 +911,14 @@ export function VoiceView({
   return (
     <div className="view-stack">
       <header className="view-heading">
-        <h1>Choose where your <em>voice</em> is processed.</h1>
+        <h1>Choose what transcribes your <em>voice</em>.</h1>
         <dl className="voice-data-path" aria-label="Active data path">
           <div>
             <dt>Audio</dt>
             <dd>
-              {settings.transcriptionProvider === "groq"
+              {savedSettings.transcriptionProvider === "groq"
                 ? "Sent to Groq after release"
-                : settings.transcriptionProvider === "gemini"
+                : savedSettings.transcriptionProvider === "gemini"
                   ? "Sent to Gemini after release"
                 : "Processed on this device"}
             </dd>
@@ -917,9 +927,9 @@ export function VoiceView({
           <div>
             <dt>Transcript</dt>
             <dd>
-              {settings.cleanupProvider === "gemini"
+              {savedSettings.cleanupProvider === "gemini"
                 ? "Sent to Gemini for Scribe"
-                : settings.cleanupProvider === "disabled"
+                : savedSettings.cleanupProvider === "disabled"
                   ? "No Scribe cleanup"
                   : availableProvider
                     ? "Refined on this device"
@@ -931,33 +941,73 @@ export function VoiceView({
 
       <section aria-labelledby="recognition-title">
         <div className="section-heading">
-          <h2 id="recognition-title">Recognition</h2>
-          <span>{["local", "apple"].includes(settings.transcriptionProvider) ? "Private, inserts after release." : "Cloud transcription after release."}</span>
+          <h2 id="recognition-title" tabIndex={-1}>Transcription</h2>
+          <span role="status">Current transcription · {currentSpeech}</span>
         </div>
         <div className="settings-group">
           <SettingRow
-            label="Speech provider"
+            label="Transcription provider"
             description={
               settings.transcriptionProvider === "local"
-                ? "Local transcribes on this device and inserts the completed text when you stop."
+                ? "Use a downloaded model to transcribe on this device."
                 : settings.transcriptionProvider === "apple"
-                  ? "Uses Apple’s on-device speech recognition when you release the shortcut."
+                  ? "Use the speech recognition built into macOS."
                 : settings.transcriptionProvider === "groq"
-                  ? "Groq offers generous free usage. Audio is uploaded only after you finish speaking."
-                  : "Gemini 3.5 Transcribe prioritizes accuracy. Audio is uploaded only after you finish speaking."
+                  ? "Send finished recordings to Groq for transcription. A Groq API key is required."
+                  : "Send finished recordings to Gemini 3.5 Transcribe. A Gemini API key is required."
             }
           >
             <select
+              aria-label="Transcription provider"
               value={settings.transcriptionProvider}
               onChange={(event) => update("transcriptionProvider", event.target.value as AppSettings["transcriptionProvider"])}
             >
-              <option value="local">Local · whisper.cpp</option>
+              <option value="local">On-device model</option>
               {(appleAvailable || settings.transcriptionProvider === "apple") &&
                 <option value="apple" disabled={!appleAvailable}>Apple Speech · {appleAvailable ? "on this Mac" : "unavailable for this language"}</option>}
-              <option value="groq">Groq Cloud · inserts after release</option>
-              <option value="gemini">Gemini Cloud · highest quality</option>
+              <option value="groq">Groq Cloud</option>
+              <option value="gemini">Gemini Cloud</option>
             </select>
           </SettingRow>
+          {selectedSpeech !== currentSpeech && (
+            <p className="transcription-pending" role="status">Save changes to use {selectedSpeech}.</p>
+          )}
+          {fluidSupported && (
+            <SettingRow
+              label={fluidModel.label}
+              description={fluidCompatible
+                ? "Recommended on this Mac. Transcribes offline in 25 European languages."
+                : "Fluid supports 25 European languages. Choose Auto-detect or a compatible language below."}
+            >
+              {fluidDownload ? (
+                <div className="model-guide__progress-row">
+                  <span className="progress-bar__label" role="status">Downloading · {fluidPercent}%</span>
+                  <button type="button" className="link-button" onClick={() => cancelDownload(fluidModel.id)}>
+                    Pause
+                  </button>
+                </div>
+              ) : fluidInstalled ? (
+                fluidSelected ? (
+                  <span className="model-status is-installed">
+                    <Check size={12} aria-hidden="true" />
+                    {selectedSpeech === currentSpeech ? "Saved selection" : "Selected"}
+                  </span>
+                ) : (
+                  <button type="button" className="row-download-button" onClick={onSelectFluid} disabled={!fluidCompatible}>
+                    Use Fluid Speech Pro
+                  </button>
+                )
+              ) : (
+                <button type="button" className="row-download-button" onClick={() => startDownload(fluidModel.id)} disabled={!modelsScanned || !fluidCompatible}>
+                  <Download size={12} aria-hidden="true" />
+                  {downloadErrors[fluidModel.id] ? "Resume download" : `Download · ${fluidModel.sizeLabel}`}
+                </button>
+              )}
+              {downloadErrors[fluidModel.id] && (
+                <p className="model-guide__error fluid-download-error" role="alert">{downloadErrors[fluidModel.id]}</p>
+              )}
+            </SettingRow>
+          )}
           {settings.transcriptionProvider === "groq" ? (
             <SettingRow
               label="Groq connection"
@@ -999,14 +1049,15 @@ export function VoiceView({
           </SettingRow>
           <div className="model-setting">
             <SettingRow
-              label={settings.transcriptionProvider === "local" ? "Speech model" : "Local fallback model"}
+              label={settings.transcriptionProvider === "local" ? "Transcription model" : "Local fallback model"}
               description={
                 settings.transcriptionProvider === "local"
-                  ? `${activeModel.hardware}. ${activeModel.fit}`
+                  ? `${activeModel.hardware}. ${activeModel.fit}. Download missing models below.`
                   : "Used only when you explicitly choose local transcription or recover a failed cloud recording."
               }
             >
               <select
+                aria-label={settings.transcriptionProvider === "local" ? "Transcription model" : "Local fallback model"}
                 value={settings.whisperModel}
                 onChange={(event) => update("whisperModel", event.target.value)}
               >
@@ -1063,9 +1114,7 @@ export function VoiceView({
                           </th>
                           <td>
                             <strong>{model.hardware.split(" or ")[0]}</strong>
-                            <span>
-                              or {model.hardware.split(" or ")[1] ?? model.hardware}
-                            </span>
+                            {model.hardware.includes(" or ") && <span>or {model.hardware.split(" or ")[1]}</span>}
                           </td>
                           <td>
                             <strong>{model.accuracy} · {model.speed}</strong>
@@ -1133,13 +1182,13 @@ export function VoiceView({
                 </table>
               </div>
               <p>
-                Downloads come from the models' official GGML repositories on
+                Downloads come from the model publishers’ repositories on
                 Hugging Face and are stored under your app data folder. Once
                 installed a model runs fully offline.
               </p>
             </details>
           </div>
-          <SettingRow
+          {activeModel.id !== fluidModel.id && <SettingRow
             label="Compute backend"
             description={`Which chip runs the model. ${
               backendOptions.find((o) => o.id === settings.backend)?.title
@@ -1221,7 +1270,7 @@ export function VoiceView({
                 </div>
               ) : null}
             </div>
-          </SettingRow>
+          </SettingRow>}
           <SettingRow
             label="Language"
             description={
@@ -1229,6 +1278,8 @@ export function VoiceView({
                 ? "Gemini automatically detects supported languages and code-switching. This choice remains available for your local fallback model."
                 : settings.transcriptionProvider === "apple"
                   ? "Choose an on-device language. Auto uses your Mac’s speech recognition locale."
+                : settings.transcriptionProvider === "local" && activeModel.id === fluidModel.id
+                  ? "Fluid automatically recognizes 25 European languages. Choose another language to see compatible models."
                 : settings.language === "en"
                 ? "English uses dedicated English-only models for the best accuracy."
                 : settings.language === "auto"

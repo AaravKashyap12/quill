@@ -266,8 +266,16 @@ macOS with Metal:
 
 ```bash
 ./scripts/build-whisper.sh metal
+bash scripts/build-fluid.sh
 python3 scripts/build-scribe.py
 ```
+
+On Apple Silicon with macOS 15 or later, Quill recommends **Fluid Speech Pro**
+for balanced local dictation and Scribe transcription. The 652 MB model
+recognizes 25 European languages offline. Existing users can download and
+select it in **Voice → Compare and download models** under the local provider.
+Fluid Speech Pro by FluidVoice is built on NVIDIA Parakeet TDT 0.6B v3 and
+Moondream Parakeet Ultra. [Model and CC BY 4.0 license](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-coreml).
 
 Speech models are not bundled with the installer. During onboarding, choose
 local speech and start a model download, or explicitly connect and select a

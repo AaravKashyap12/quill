@@ -57,6 +57,9 @@ jobs:
       - name: Test macOS signing policy with real signed bundles
         if: runner.os == 'macOS'
         run: python3 -m unittest discover -s scripts -p test_macos_signing.py
+      - name: Build Fluid Speech Pro helper
+        if: runner.os == 'macOS'
+        run: bash scripts/build-fluid.sh
       - name: Build pinned offline Scribe engine
         run: python scripts/build-scribe.py
       - name: Rust format

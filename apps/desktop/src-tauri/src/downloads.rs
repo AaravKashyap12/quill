@@ -367,12 +367,16 @@ pub async fn download_whisper_model(
     state: State<'_, DownloadState>,
     id: String,
 ) -> Result<(), String> {
-    if !is_known(&id) {
+    if !is_known(&id) && id != crate::fluid::ID {
         return Err(format!("unknown model: {id}"));
     }
     begin_download(&state, &id)?;
     let cancelled = Arc::clone(&state.cancelled);
-    let outcome = perform_model_download(&app, &id, &cancelled).await;
+    let outcome = if id == crate::fluid::ID {
+        crate::fluid::download(&app, &cancelled).await
+    } else {
+        perform_model_download(&app, &id, &cancelled).await
+    };
     finish_download(&state, &id);
     emit_download_complete(&app, &id, &outcome);
     outcome
@@ -878,7 +882,7 @@ pub fn delete_cuda_runtime(app: AppHandle, state: State<'_, DownloadState>) -> R
 
 #[tauri::command]
 pub fn cancel_whisper_download(state: State<'_, DownloadState>, id: String) -> Result<(), String> {
-    if !is_known(&id) {
+    if !is_known(&id) && id != crate::fluid::ID {
         return Err(format!("unknown model: {id}"));
     }
     let mut cancelled = state.cancelled.write().map_err(|e| e.to_string())?;
@@ -892,6 +896,18 @@ pub fn delete_whisper_model(
     state: State<'_, DownloadState>,
     id: String,
 ) -> Result<(), String> {
+    if id == crate::fluid::ID {
+        let root = user_model_dir(&app)?;
+        begin_download(&state, &id)?;
+        let outcome = [root.join(&id), root.join(format!("{id}.part"))]
+            .iter()
+            .try_for_each(|path| match std::fs::remove_dir_all(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                result => result.map_err(|e| e.to_string()),
+            });
+        finish_download(&state, &id);
+        return outcome;
+    }
     let path = model_file(&app, &id)?;
     begin_download(&state, &id)?;
     let outcome = (|| {

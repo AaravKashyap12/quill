@@ -6,11 +6,13 @@
       "hardenedRuntime": true
     },
     "resources": [
-      "resources/scribe/*"
+      "resources/scribe/*",
+      "resources/fluid-notices/*"
     ],
     "externalBin": [
       "binaries/whisper-server",
-      "binaries/llama-server"
+      "binaries/llama-server",
+      "binaries/quill-fluid"
     ]
   }
 }

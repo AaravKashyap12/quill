@@ -1753,6 +1753,18 @@ button:disabled {
   border-bottom: 0;
 }
 
+.transcription-pending {
+  margin: 0;
+  padding: 10px 20px;
+  border-block: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+#recognition-title {
+  scroll-margin-top: 18px;
+}
+
 .model-guide {
   margin: -2px 16px 14px;
   overflow: hidden;
@@ -3919,6 +3931,11 @@ button:disabled {
   color: var(--danger);
   font-size: 10.5px;
   line-height: 1.35;
+}
+
+.fluid-download-error {
+  max-width: 220px;
+  overflow-wrap: anywhere;
 }
 
 .progress-bar {

@@ -25,6 +25,12 @@ function profile(
 }
 
 describe("first-run speech model recommendation", () => {
+  it("recommends Fluid for balanced setup when native support is available", () => {
+    const mac = { ...profile(16, 8, 8, "metal"), platform: "macos", architecture: "aarch64" };
+    expect(recommendSpeechModel({ ...mac, fluidSupported: true }, "english", "balanced").id).toBe("fluid-speech-pro");
+    expect(recommendSpeechModel(mac, "english", "balanced").id).toBe("small.en");
+  });
+
   it("keeps CPU-only balanced dictation on tiny even with ample system RAM", () => {
     expect(recommendSpeechModel(profile(16, 10, 12), "english", "balanced").id).toBe("tiny.en");
   });

@@ -1,3 +1,5 @@
+apps/desktop/fluid/.build/
+apps/desktop/fluid/.swiftpm/
 node_modules/
 .pnpm-store/
 dist/
@@ -39,3 +41,4 @@ __pycache__/
 *.pyc
 graphify-out/
 apps/desktop/src-tauri/binaries/
+apps/desktop/src-tauri/resources/fluid-notices/

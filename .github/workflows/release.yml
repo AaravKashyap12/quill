@@ -107,6 +107,9 @@ jobs:
           # Match the app's minimum rather than inheriting the runner's OS.
           MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: bash ./scripts/build-whisper.sh metal
+      - name: Build Fluid Speech Pro helper
+        if: runner.os == 'macOS'
+        run: bash scripts/build-fluid.sh
       - name: Build pinned offline Scribe engine
         run: python scripts/build-scribe.py
       - uses: tauri-apps/tauri-action@v0

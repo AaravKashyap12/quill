@@ -9,12 +9,14 @@ import type { AppSettings, HotkeyConfig, Mode } from "../types";
 
 interface GeneralViewProps {
   settings: AppSettings;
+  speechLabel: string;
+  onOpenTranscription: () => void;
   update: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   onHotkey: (mode: Mode, value: HotkeyConfig) => void;
   onPreview: (mode: Mode, active: boolean) => void;
 }
 
-export function GeneralView({ settings, update, onHotkey, onPreview }: GeneralViewProps) {
+export function GeneralView({ settings, speechLabel, onOpenTranscription, update, onHotkey, onPreview }: GeneralViewProps) {
   return (
     <div className="view-stack">
       <header className="view-heading">
@@ -22,6 +24,16 @@ export function GeneralView({ settings, update, onHotkey, onPreview }: GeneralVi
       </header>
 
       <MacAccessibilityNotice />
+
+      {isMac() && (
+        <div className="settings-group">
+          <SettingRow label="Current transcription" description={speechLabel}>
+            <button className="row-download-button" type="button" onClick={onOpenTranscription}>
+              Change transcription
+            </button>
+          </SettingRow>
+        </div>
+      )}
 
       <section aria-labelledby="hotkeys-title">
         <div className="section-heading">

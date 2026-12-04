@@ -17,6 +17,16 @@ export interface RecommendedModel {
   reason: string;
 }
 
+export const fluidModel = {
+  id: "fluid-speech-pro", label: "Fluid Speech Pro", sizeLabel: "652 MB", bytes: 652_475_115,
+  reason: "Recommended for Apple Silicon. Recognizes English and 24 other European languages on device.",
+};
+export const fluidLanguages = "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split(" ");
+
+export function speechModelLabel(id: string): string {
+  return id === fluidModel.id ? fluidModel.label : id;
+}
+
 const GIB = 1024 ** 3;
 
 const MODEL_BYTES: Record<"tiny" | "base" | "small" | "medium", number> = {
@@ -57,6 +67,7 @@ export function recommendSpeechModel(
   language: SetupLanguage,
   priority: SetupPriority,
 ): RecommendedModel {
+  if (profile.fluidSupported && priority === "balanced") return fluidModel;
   const totalBudget = profile.totalMemoryBytes * 0.5;
   const availableBudget = profile.availableMemoryBytes * 0.8;
   const usableMemory = Math.min(totalBudget, availableBudget) / GIB;
@@ -97,6 +108,7 @@ export function recommendSpeechModel(
 }
 
 export function modelDownloadBytes(id: string): number {
+  if (id === fluidModel.id) return fluidModel.bytes;
   const tier = id.replace(/\.en$/, "") as keyof typeof MODEL_BYTES;
   return MODEL_BYTES[tier] ?? 0;
 }
