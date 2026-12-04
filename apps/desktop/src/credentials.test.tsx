@@ -51,6 +51,8 @@ describe("credential access recovery", () => {
   it("offers an enabled saved-key check without claiming an unchecked key is missing", () => {
     const html = renderToStaticMarkup(<VoiceView
       settings={{ ...defaultSettings, cleanupProvider: "gemini" }}
+      savedSettings={{ ...defaultSettings, cleanupProvider: "gemini" }}
+      onSelectFluid={() => {}}
       update={() => {}} providers={[]}
       cloudStatuses={[{ provider: "gemini", configured: false, status: "unchecked", message: null }]}
       onDetectProviders={async () => {}} onCloudStatusChange={async () => {}}
@@ -65,6 +67,8 @@ describe("credential access recovery", () => {
   it("offers a retry without requiring a replacement key after denied access", () => {
     const html = renderToStaticMarkup(<VoiceView
       settings={{ ...defaultSettings, transcriptionProvider: "groq" }}
+      savedSettings={{ ...defaultSettings, transcriptionProvider: "groq" }}
+      onSelectFluid={() => {}}
       update={() => {}} providers={[]}
       cloudStatuses={[{ provider: "groq", configured: false, status: "error", message: "Keychain <denied>" }]}
       onDetectProviders={async () => {}} onCloudStatusChange={async () => {}}

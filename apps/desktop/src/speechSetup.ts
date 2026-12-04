@@ -1,6 +1,15 @@
 import type { SpeechSetupState } from "./components/FirstRunSetup";
-import { modelDownloadBytes } from "./onboarding";
+import { modelDownloadBytes, speechModelLabel } from "./onboarding";
 import type { AppSettings, ProviderKeyStatus } from "./types";
+
+export function speechSelectionLabel(settings: AppSettings): string {
+  switch (settings.transcriptionProvider) {
+    case "local": return speechModelLabel(settings.whisperModel);
+    case "apple": return "Apple Speech";
+    case "groq": return "Groq Cloud";
+    case "gemini": return "Gemini 3.5 Transcribe";
+  }
+}
 
 /** Rebind setup feedback when the user changes provider/model during startup. */
 export function speechSetupFor(

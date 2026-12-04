@@ -23,6 +23,10 @@ export const fluidModel = {
 };
 export const fluidLanguages = "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split(" ");
 
+export function speechModelLabel(id: string): string {
+  return id === fluidModel.id ? fluidModel.label : id;
+}
+
 const GIB = 1024 ** 3;
 
 const MODEL_BYTES: Record<"tiny" | "base" | "small" | "medium", number> = {
