@@ -10,6 +10,7 @@ fi
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+bash scripts/build-fluid.sh
 pnpm tauri build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 app_bundle="$repo_root/apps/desktop/src-tauri/target/debug/bundle/macos/Quill.app"
@@ -22,7 +23,7 @@ fi
 # Sign nested executable code first, then bind the executable, Info.plist, and
 # resources as one app. The Rust linker's executable-only signature is not a
 # valid bundle signature and must not be used for macOS permission testing.
-for helper in whisper-server llama-server; do
+for helper in whisper-server llama-server quill-fluid; do
   codesign --force --sign - --identifier "$bundle_id.$helper" \
     "$app_bundle/Contents/MacOS/$helper"
 done

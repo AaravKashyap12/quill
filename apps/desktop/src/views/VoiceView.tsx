@@ -47,6 +47,8 @@ import {
   testProviderConnection,
 } from "../tauri";
 
+import { fluidLanguages, fluidModel } from "../onboarding";
+
 const CUDA_RUNTIME_ID = "cuda-runtime-windows-x64";
 
 interface WhisperModelInfo {
@@ -191,17 +193,23 @@ const whisperModels: readonly WhisperModelInfo[] = [
   },
 ];
 
+const fluidInfo: WhisperModelInfo = {
+  ...fluidModel, label: "Fluid Speech Pro · Recommended", fileSize: fluidModel.sizeLabel, hardware: "Apple Silicon",
+  fit: "On-device dictation in 25 European languages", speed: "Fast", accuracy: "Strong",
+  multilingual: true, languages: fluidLanguages,
+};
+
 export function modelsForLanguage(
   language: string,
+  fluidSupported = false,
 ): readonly WhisperModelInfo[] {
-  if (language === "en") {
-    return whisperModels.filter((model) => !model.multilingual);
-  }
-  return whisperModels.filter(
+  const fluid = fluidSupported && (language === "auto" || fluidLanguages.includes(language)) ? [fluidInfo] : [];
+  if (language === "en") return [...fluid, ...whisperModels.filter((model) => !model.multilingual)];
+  return [...fluid, ...whisperModels.filter(
     (model) =>
       model.multilingual &&
       (language === "auto" || model.languages.includes(language)),
-  );
+  )];
 }
 
 function pairedModelId(modelId: string, language: string): string | null {
@@ -221,8 +229,9 @@ export function preferredModelForLanguage(
   currentModelId: string,
   installedModels: readonly string[],
   excludedModelId?: string,
+  fluidSupported = false,
 ): WhisperModelInfo {
-  const eligible = modelsForLanguage(language).filter(
+  const eligible = modelsForLanguage(language, fluidSupported).filter(
     (model) => model.id !== excludedModelId,
   );
   const current = eligible.find((model) => model.id === currentModelId);
@@ -406,6 +415,7 @@ export function emptyStyleProfile(targetApp: TargetApp): StyleProfile {
 }
 
 interface VoiceViewProps {
+  fluidSupported?: boolean;
   appleAvailable?: boolean;
   settings: AppSettings;
   update: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
@@ -416,6 +426,7 @@ interface VoiceViewProps {
 }
 
 export function VoiceView({
+  fluidSupported = false,
   appleAvailable,
   settings,
   update,
@@ -473,32 +484,17 @@ export function VoiceView({
   }, [platform]);
 
   const visibleModels = useMemo(
-    () => modelsForLanguage(settings.language),
-    [settings.language],
+    () => modelsForLanguage(settings.language, fluidSupported),
+    [settings.language, fluidSupported],
   );
 
-  const activeModel = useMemo(
-    () =>
-      whisperModels.find((m) => m.id === settings.whisperModel) ??
-      preferredModelForLanguage(
-        settings.language,
-        settings.whisperModel,
-        installedModels,
-      ),
-    [installedModels, settings.language, settings.whisperModel],
+  const activeModel = preferredModelForLanguage(
+    settings.language, settings.whisperModel, installedModels, undefined, fluidSupported,
   );
 
   useEffect(() => {
-    if (!modelsScanned) return;
-    const preferred = preferredModelForLanguage(
-      settings.language,
-      settings.whisperModel,
-      installedModels,
-    );
-    if (preferred.id !== settings.whisperModel) {
-      update("whisperModel", preferred.id);
-    }
-  }, [installedModels, modelsScanned, settings.language, settings.whisperModel, update]);
+    if (modelsScanned && activeModel.id !== settings.whisperModel) update("whisperModel", activeModel.id);
+  }, [modelsScanned, activeModel.id, settings.whisperModel, update]);
 
   useEffect(() => {
     void listAudioInputDevices().then(setInputDevices);
@@ -657,7 +653,7 @@ export function VoiceView({
         settings.language,
         id,
         remainingInstalled,
-        id,
+        id, fluidSupported,
       );
       update("whisperModel", fallback.id);
     }
@@ -711,7 +707,7 @@ export function VoiceView({
     const preferred = preferredModelForLanguage(
       language,
       settings.whisperModel,
-      installedModels,
+      installedModels, undefined, fluidSupported,
     );
     update("language", language);
     if (preferred.id !== settings.whisperModel) {
@@ -951,7 +947,7 @@ export function VoiceView({
               value={settings.transcriptionProvider}
               onChange={(event) => update("transcriptionProvider", event.target.value as AppSettings["transcriptionProvider"])}
             >
-              <option value="local">Local · whisper.cpp</option>
+              <option value="local">Local · on this device</option>
               {(appleAvailable || settings.transcriptionProvider === "apple") &&
                 <option value="apple" disabled={!appleAvailable}>Apple Speech · {appleAvailable ? "on this Mac" : "unavailable for this language"}</option>}
               <option value="groq">Groq Cloud · inserts after release</option>
@@ -1063,9 +1059,7 @@ export function VoiceView({
                           </th>
                           <td>
                             <strong>{model.hardware.split(" or ")[0]}</strong>
-                            <span>
-                              or {model.hardware.split(" or ")[1] ?? model.hardware}
-                            </span>
+                            {model.hardware.includes(" or ") && <span>or {model.hardware.split(" or ")[1]}</span>}
                           </td>
                           <td>
                             <strong>{model.accuracy} · {model.speed}</strong>
@@ -1133,13 +1127,13 @@ export function VoiceView({
                 </table>
               </div>
               <p>
-                Downloads come from the models' official GGML repositories on
+                Downloads come from the model publishers’ repositories on
                 Hugging Face and are stored under your app data folder. Once
                 installed a model runs fully offline.
               </p>
             </details>
           </div>
-          <SettingRow
+          {activeModel.id !== fluidModel.id && <SettingRow
             label="Compute backend"
             description={`Which chip runs the model. ${
               backendOptions.find((o) => o.id === settings.backend)?.title
@@ -1221,7 +1215,7 @@ export function VoiceView({
                 </div>
               ) : null}
             </div>
-          </SettingRow>
+          </SettingRow>}
           <SettingRow
             label="Language"
             description={
@@ -1229,6 +1223,8 @@ export function VoiceView({
                 ? "Gemini automatically detects supported languages and code-switching. This choice remains available for your local fallback model."
                 : settings.transcriptionProvider === "apple"
                   ? "Choose an on-device language. Auto uses your Mac’s speech recognition locale."
+                : settings.transcriptionProvider === "local" && activeModel.id === fluidModel.id
+                  ? "Fluid automatically recognizes 25 European languages. Choose another language to see compatible models."
                 : settings.language === "en"
                 ? "English uses dedicated English-only models for the best accuracy."
                 : settings.language === "auto"

@@ -8,6 +8,14 @@ import {
 } from "./VoiceView";
 
 describe("Whisper model filtering", () => {
+  it("offers Fluid first on supported Macs and preserves the chosen model", () => {
+    const fluid = "fluid-speech-pro";
+    for (const lang of ["en", "fr", "auto"]) expect(modelsForLanguage(lang, true)[0].id).toBe(fluid);
+    expect(modelsForLanguage("hi", true).some((model) => model.id === fluid)).toBe(false);
+    expect(modelsForLanguage("en", false).some((model) => model.id === fluid)).toBe(false);
+    expect(preferredModelForLanguage("en", "base.en", [fluid, "base.en"], undefined, true).id).toBe("base.en");
+  });
+
   it("shows English-only models, including Distil-Whisper, for English", () => {
     const models = modelsForLanguage("en");
 

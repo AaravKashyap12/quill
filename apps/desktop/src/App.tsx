@@ -221,7 +221,7 @@ function SettingsApp() {
       }
 
       let next = loaded;
-      const languageModels = modelsForLanguage(loaded.language);
+      const languageModels = modelsForLanguage(loaded.language, profile.fluidSupported);
       const selectedModelIsUsable =
         installed.includes(loaded.whisperModel) &&
         languageModels.some((model) => model.id === loaded.whisperModel);
@@ -714,6 +714,7 @@ function SettingsApp() {
           ) : null}
           {section === "voice" ? (
             <VoiceView
+              fluidSupported={systemProfile?.fluidSupported}
               appleAvailable={appleAvailable === true}
               settings={settings}
               update={update}

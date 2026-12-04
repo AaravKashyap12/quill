@@ -4,6 +4,8 @@ import { getMacosAccessibilityStatus, openMacosAccessibilitySettings, requestMac
 
 export function MacAccessibilityNotice() {
   const [granted, setGranted] = useState<boolean | null>(null);
+  const [appPath, setAppPath] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
   const [requested, setRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -12,8 +14,8 @@ export function MacAccessibilityNotice() {
     if (!isMac()) return;
     let disposed = false;
     const check = () => {
-      void getMacosAccessibilityStatus().then((allowed) => {
-        if (!disposed) { setGranted(allowed); setError(null); }
+      void getMacosAccessibilityStatus().then((status) => {
+        if (!disposed) { setAppPath(status.appPath); setGranted(status.granted); setError(null); }
       }).catch((reason: unknown) => {
         if (!disposed) setError(String(reason));
       });
@@ -37,9 +39,11 @@ export function MacAccessibilityNotice() {
   async function recheck() {
     setBusy(true);
     try {
-      const allowed = await getMacosAccessibilityStatus();
-      setGranted(allowed);
-      setError(allowed ? null : "Access is still off for this copy of Quill. Enable /Applications/Quill.app in macOS privacy settings, then choose Quit Quill from the menu-bar icon and reopen it. Cmd+Q keeps Quill running in the background. If access is still denied after an update, remove only Quill from that list with the minus button, add the current app with the plus button, and enable it again.");
+      const status = await getMacosAccessibilityStatus();
+      setAppPath(status.appPath);
+      setGranted(status.granted);
+      setChecked(true);
+      setError(null);
     }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
@@ -61,6 +65,13 @@ export function MacAccessibilityNotice() {
           <strong className="setting-label">Allow text insertion</strong>
           <p className="setting-description">Quill uses Accessibility to insert into your original text field.</p>
           {requested && <p className="setting-description" role="status">Enable Quill under Accessibility: System Preferences → Security &amp; Privacy → Privacy on Monterey, or System Settings → Privacy &amp; Security on Ventura and later (Device Control and Data Access if your version uses that label). Then return here.</p>}
+          {checked && !granted && (
+            <div className="setting-description" role="status">
+              <p>macOS still reports that this copy needs access.{appPath && <> Use the + button in privacy settings, press ⇧⌘G, and enter this app’s path:</>}</p>
+              {appPath && <p style={{ overflowWrap: "anywhere", userSelect: "all" }}>{appPath}</p>}
+              <p>If this copy is already enabled, choose Quit Quill from the menu-bar icon and reopen this same copy. Cmd+Q keeps Quill running in the background.</p>
+            </div>
+          )}
           {error && <p className="setting-description" role="alert">{error}</p>}
         </div>
         <div className="inline-control permission-actions">

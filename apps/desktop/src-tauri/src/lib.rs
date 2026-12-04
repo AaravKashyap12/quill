@@ -5,6 +5,7 @@ mod cleanup;
 mod credentials;
 mod dictionary;
 mod downloads;
+mod fluid;
 mod hotkeys;
 mod injection;
 mod local_scribe;
@@ -87,15 +88,33 @@ fn acquire_single_instance() -> Option<SingleInstanceGuard> {
     Some(SingleInstanceGuard(handle))
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccessibilityStatus {
+    granted: bool,
+    app_path: Option<std::path::PathBuf>,
+}
+
 #[tauri::command]
-fn get_macos_accessibility_status() -> bool {
+fn get_macos_accessibility_status() -> AccessibilityStatus {
     #[cfg(target_os = "macos")]
     {
-        injection::accessibility_permission_granted()
+        let app_path = std::env::current_exe().ok().and_then(|exe| {
+            exe.ancestors()
+                .find(|p| p.extension().is_some_and(|ext| ext == "app"))
+                .map(std::path::Path::to_owned)
+        });
+        AccessibilityStatus {
+            granted: injection::accessibility_permission_granted(),
+            app_path,
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {
-        true
+        AccessibilityStatus {
+            granted: true,
+            app_path: None,
+        }
     }
 }
 
@@ -324,6 +343,9 @@ fn list_installed_whisper_models(app: AppHandle) -> Result<Vec<String>, String> 
                 models.push(model.to_owned());
             }
         }
+    }
+    if fluid::supported() && downloads::user_model_dir(&app)?.join(fluid::ID).is_dir() {
+        models.push(fluid::ID.to_owned());
     }
     models.sort();
     models.dedup();

@@ -8,6 +8,7 @@ pub struct SystemProfile {
     logical_cpu_count: usize,
     platform: &'static str,
     architecture: &'static str,
+    fluid_supported: bool,
     speech_acceleration: &'static str,
 }
 
@@ -23,6 +24,7 @@ pub fn get_system_profile() -> SystemProfile {
             .unwrap_or(1),
         platform: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
+        fluid_supported: crate::fluid::supported(),
         speech_acceleration: speech_acceleration(),
     }
 }

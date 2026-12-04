@@ -179,6 +179,9 @@ pub fn mark_provider_failure(id: &str, provider: &str) -> Result<()> {
 }
 
 fn ensure_retry_provider(failed: Option<&str>, requested: &str) -> Result<()> {
+    if failed == Some("local") && requested != "local" {
+        anyhow::bail!("Choose a local model to retry this recording.");
+    }
     if failed == Some("apple") && !matches!(requested, "apple" | "local") {
         anyhow::bail!("Choose an on-device provider to retry this Apple Speech recording.");
     }

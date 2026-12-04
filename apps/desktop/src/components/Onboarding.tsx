@@ -19,6 +19,7 @@ import { formatHotkey } from "../defaults";
 import {
   describeSetupPath,
   recommendSpeechModel,
+  fluidModel,
   type SetupLanguage,
   type SetupPriority,
   type SetupScribeRoute,
@@ -388,7 +389,7 @@ export function Onboarding({
                       <HardDrive size={17} aria-hidden="true" />
                     </span>
                     <strong>On this device</strong>
-                    <small>Private, with text inserted when you stop</small>
+                    <small>{profile.fluidSupported ? "Recommended on Mac · Fluid Speech Pro" : "Private, with text inserted when you stop"}</small>
                   </label>
                   {appleAvailable && (
                     <label className={speechRoute === "apple" ? "is-selected" : ""}>
@@ -694,7 +695,7 @@ export function Onboarding({
                       computer
                     </span>
                     <strong>
-                      {recommendation.id} · {recommendation.sizeLabel}
+                      {recommendation.id === fluidModel.id ? fluidModel.label : recommendation.id} · {recommendation.sizeLabel}
                     </strong>
                     <p>{recommendation.reason}</p>
                   </div>
