@@ -16,11 +16,11 @@ Quill is for privacy-conscious writers, developers, researchers, and knowledge w
 
 ## Product Purpose
 
-Quill makes local voice dictation feel immediate without forcing one cleanup behavior on every thought. Dictation mode preserves every spoken word and inserts the completed transcript when the user stops; Scribe resolves verbal self-corrections, removes filler, and presents the final intended wording for review. Success means users can move between those behaviors by muscle memory, without opening Quill.
+Quill turns speech into text through one shortcut. A provisional preview stays above the microphone while people type. The finished transcript is inserted once when recording stops. People can disable English cleanup or recover the original wording.
 
 ## Positioning
 
-Two always-available hotkeys make raw transcription and self-correcting transcription equally immediate. Processing stays on the user's machine by default; named cloud providers are used only after an explicit choice.
+Hold to speak or tap to keep typing while dictating. Speech stays on the device by default. Optional cloud recognition requires explicit selection. Cleanup runs locally.
 
 ## Brand Personality
 
@@ -32,7 +32,7 @@ Quill is an independent product and must not reproduce the name, branding, inter
 
 ## Design Principles
 
-- The hotkey is the mode switch; the interface must reinforce muscle memory instead of adding workflow.
+- Keep the shortcut and final insertion predictable. Make cleanup optional and reversible.
 - Show the difference between raw and resolved speech with real transcript behavior, not abstract AI claims.
 - Keep local processing legible: users should always know the active mode, model, backend, and privacy boundary.
 - Familiar controls earn trust in the product; distinctive typography, rhythm, and motion carry the brand.

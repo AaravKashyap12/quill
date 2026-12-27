@@ -1,22 +1,18 @@
 # Quill
 
-**Two hotkeys. Two kinds of voice input. Local by default, cloud only when you choose it.**
+**One dictation shortcut. Local by default.**
 
-Quill is a free, open-source voice dictation app for Windows. macOS has native
-platform hooks and a packaged whisper.cpp Metal sidecar. Recent repairs
-have passed physical Dictation, Scribe, and full-screen overlay checks on Apple
-Silicon; the broader application matrix remains under verification. Published
-macOS builds remain unsupported; see the [verification record](docs/macos-verification.md)
-and [tester brief](docs/macos-testing.md). Quill keeps two independently
-configurable global shortcuts active at the same time:
+Quill is a free, open-source voice dictation app for Mac and Windows.
+Hold **Fn** on Mac or **Ctrl+Space** on Windows, speak, and release.
+With Fluid Speech Pro or Whisper you can see provisional words above the
+microphone. Quill inserts the final text once when you stop.
 
-| Hotkey | Behavior |
-| --- | --- |
-| **Dictation** | Inserts the completed transcript when you stop, exactly as spoken. No cleanup. |
-| **Scribe** | Processes the completed utterance, resolves spoken self-corrections, removes filler, and opens a draft for review before insertion. |
+To type while you talk, open **General → Dictation activation → Tap**.
+Press the shortcut once, type in the same field, then press it again.
+Your editor keeps the words you typed. Quill inserts at the current cursor.
 
-The hotkey is the mode switch. There is no settings menu to open while you are
-working.
+Published Mac builds remain unsupported engineering previews. See the
+[verification record](docs/macos-verification.md) and [tester brief](docs/macos-testing.md).
 
 > Quill is an independent project. It is not affiliated with Wispr Flow,
 > Willow Voice, WhimprFlow, Svara, or any other commercial dictation product.
@@ -28,20 +24,16 @@ Quill is currently an **engineering preview**:
 - Final insertion is implemented in the desktop session loop. The historical
   trailing-buffer prototype has separate standalone tests.
 - The Tauri v2 shell, tray/updater/autostart configuration, settings UI,
-  floating overlay, local-provider detection, hotkey polling, text injection,
+  floating overlay, hotkey polling, text injection,
   recovery checkpoints, bundled CPU whisper.cpp server, optional CUDA runtime,
-  microphone capture,
-  and Windows Dictation/Scribe session loop are in source.
-- Dictionary entries support spoken-word biasing and literal word/snippet
-  replacement. Accepted Scribe edits can produce an optional dictionary
-  suggestion; Add and Dismiss are implemented, and dismissed pairs are capped
-  and can be cleared from Dictionary settings.
+  microphone capture and the desktop dictation session loop are in source.
+- Dictionary entries support spoken-word biasing and literal word or snippet
+  replacement. Literal expansions take precedence over automatic cleanup.
 - The desktop React bundle builds successfully.
 - A native Windows production binary has been compiled and manually exercised
   with CUDA. The complete Notepad, VS Code, and Discord
-  application matrix is still pending. Apple Silicon testing confirms cloud
-  Dictation insertion and working Scribe in the repaired source build; this
-  does not establish Intel or release-installer support.
+  application matrix is still pending. Earlier Apple silicon tests covered
+  cloud insertion. The new shortcut flow needs physical testing across editors.
 
 This engineering preview is not a verified release on every platform.
 
@@ -80,52 +72,29 @@ To update a Homebrew-managed installation (including apps with their own updater
 brew update && brew upgrade --cask --greedy aaravkashyap12/quill/quill
 ```
 
-## How the two modes differ
+## One shortcut from speech to text
 
-Say:
+Try saying “Please send the report on Tuesday, no, Thursday morning.”
+When the recognizer captures that correction, Quill can insert
+“Please send the report on Thursday morning.”
 
-> Write down one two three five — no wait, four and five.
-
-Dictation types:
-
-> Write down one two three five — no wait, four and five.
-
-Scribe types:
-
-> Write down one two three four and five.
-
-Dictation keeps rolling transcription warm while the shortcut is active, then
-inserts the complete verbatim transcript when the user releases or unlocks it.
-Scribe holds the same complete utterance, resolves corrections, and opens a
-review draft before any text reaches the cursor.
-
-Scribe detects whether the captured target is email, chat, an AI prompt, notes,
-or general text and sends the raw transcript to your selected cleanup provider with the matching
-"polish, don't invent" instructions. Email may gain a greeting and sign-off;
-other registers do not. Every register forbids new facts, commitments, offers,
-or constraints, and the detected writing style can be changed in the review
-window to regenerate the draft.
-
-Optional nearby-text context lets Scribe compose replies from the conversation
-around the caret or rewrite selected text. It is off by default, never reads
-password fields, and always keeps the review step before insertion. With
-Gemini selected, included editor text is sent to Gemini; local cleanup keeps it
-on the device. Quill learns aggregate per-app presentation preferences from
-accepted drafts, but never stores the drafts themselves as examples.
-
-Cleanup output is never injected silently. Every Scribe activation opens a
-review window with the raw transcript and the cleaned draft side by side;
-text reaches the cursor only after you explicitly accept it (or edit it and
-accept). Discard is always one click away. This human-in-the-loop step is
-the primary safeguard after removing the earlier strict word-provenance
-gate, which had blocked legitimate rewrites like `hei` → `Hey`. A
-lightweight sanity guard also swaps the LLM output for a safe local draft when
-the prompt would exceed its reserved context budget, the provider returns a
-missing or malformed text field, generation stops at the output-token limit,
-the model returns nothing or exceeds its action-specific word budget, or the draft
-introduces new promise, availability, proposal, or follow-up language that was
-absent from the transcript.
-
+- **Live preview** on Fluid Speech Pro and Whisper shows words while you speak.
+  They can change. Quill uses the complete recording for final transcription.
+  Apple Speech, Groq and Gemini transcribe only after you stop.
+- **Clean up speech** uses local rules for English hesitations, capitalization,
+  punctuation and clear corrections such as weekday changes. It can miss a
+  correction or misinterpret your words. Check names, numbers and commitments.
+  Disable it in General to use the recognizer’s wording. Dictionary entries
+  still apply. No extra model or key is needed.
+- **Undo cleanup** on Mac restores the original wording in supported fields.
+  Leave the cursor after the insertion and use Quill’s menu bar icon.
+  **Copy original dictation** in the Mac menu bar or Windows tray is the
+  fallback. Quill keeps one changed transcript in memory for up to two minutes
+  or until your next recording.
+- **Upgrading** retains your primary shortcut, provider, speech models and
+  dictionary. Quill no longer starts Scribe from the second shortcut or
+  opens a draft for approval. The old preferences and optional Qwen files
+  are preserved. Voice settings can remove the old model if you choose.
 ## Requirements
 
 ### At runtime
@@ -138,22 +107,11 @@ absent from the transcript.
 - A microphone
 - About 75 MB–1.6 GB for a whisper.cpp model
 - Optional NVIDIA acceleration: about 700 MB to download and 1.25 GB installed
-- Optional built-in offline Scribe: 2.50 GB Qwen3 4B model download, at least 4 GB free memory. Download, pause, resume, and remove it inside Quill. No separate server installation.
-- Advanced Scribe providers remain available:
-  - [Ollama](https://ollama.com/)
-  - LM Studio, Jan, or llama.cpp server exposing an OpenAI-compatible endpoint
+- Optional Fluid Speech Pro on Apple silicon with macOS 15+ (652 MB)
+- Apple Speech on supported Macs with the appropriate language assets
 
-The installer includes inference engines, not model weights. Offline speech and Scribe downloads are optional and remain in per-user application data across updates. The built-in Scribe engine runs only while processing a draft, then exits to release memory. Existing external-server configurations are preserved.
-
-For an external Ollama server, select a model explicitly. Previously evaluated options:
-
-| Scribe model | Download | Clear minimum | Trade-off |
-| --- | ---: | --- | --- |
-| TurboSpeak 1.7B | ~1.1 GB | 8 GB system RAM, 2 GB free RAM, 1.1 GB disk | Fast on CPU; less reliable on complex corrections |
-| Qwen 2.5 7B | ~4.7 GB | 16 GB system RAM, 8 GB free RAM, 4.7 GB disk | Stronger corrections and register-aware rewriting; slower on CPU |
-
-A dedicated GPU is optional for both. Dictation never uses the cleanup model.
-
+Download the speech model before going offline. Whisper supports CPU-only
+dictation. Built-in English cleanup does not need a second model.
 ### Speech model requirements
 
 These are conservative minimums shown inside Quill's Voice settings. Actual
@@ -196,7 +154,7 @@ apps/
     src-tauri/
       src/asr.rs         whisper.cpp sidecar boundary
       src/streaming.rs   Timed-word representation shared by speech providers
-      src/cleanup.rs     local LLM discovery, prompt, sanity guard
+      src/dictation.rs   local English dictation rules
       src/hotkeys/       poll-only Windows/macOS hotkey state
       src/injection/     SendInput / CoreGraphics text insertion
 prototypes/
@@ -214,9 +172,9 @@ scripts/
 | Desktop shell | Tauri v2 + React + TypeScript | Shared settings and command surface with native platform windows |
 | Recognition | whisper.cpp | Bundled Windows CPU runtime and macOS Metal sidecar; optional verified Windows CUDA download |
 | Text commit | Final clipboard paste | The target editor changes only after the user stops speaking |
-| Speech recognition | Local whisper.cpp, on-device Apple Speech on supported Macs, Groq, or Gemini 3.5 Transcribe | Every provider inserts after release |
-| Scribe cleanup | Built-in offline Qwen3 4B, Ollama, OpenAI-compatible localhost, Gemini, or disabled | Every draft still passes the same guards and review window |
-| Windows hotkeys | `GetAsyncKeyState` polling | No system-wide keyboard hook |
+| Speech options | Whisper, Fluid Speech Pro, Apple Speech on supported Macs, Groq or Gemini | Preview stays local and insertion happens once |
+| Cleanup | Optional local English rules | No generative model or remote cleanup request |
+| Windows hotkeys | Low-level keyboard hook | Tracks physical shortcut presses and ignores injected events |
 | Windows insertion | Clipboard paste | Reliable Unicode insertion after transcription completes |
 | macOS hotkeys | CoreGraphics key-state and modifier-flag polling | Global state without an event tap keyboard hook |
 | macOS insertion | CoreGraphics events + clipboard | Works through the standard Accessibility permission path |
@@ -271,7 +229,7 @@ python3 scripts/build-scribe.py
 ```
 
 On Apple Silicon with macOS 15 or later, Quill recommends **Fluid Speech Pro**
-for balanced local dictation and Scribe transcription. The 652 MB model
+for balanced local dictation. The 652 MB model
 recognizes 25 European languages offline. Existing users can download and
 select it in **Voice → Compare and download models** under the local provider.
 Fluid Speech Pro by FluidVoice is built on NVIDIA Parakeet TDT 0.6B v3 and
@@ -336,13 +294,15 @@ recording session.
 
 ## Privacy
 
-Quill contains no telemetry or analytics client. Local usage statistics, when
-implemented, will be stored only on the device. Network requests are limited to:
+Quill contains no telemetry or analytics client. Speech cleanup is local.
+Groq uses `whisper-large-v3` and Gemini uses `gemini-3.5-transcribe` in
+Verbatim mode. Either receives the completed recording only if selected.
+Quill stores keys in Windows Credential Manager or macOS Keychain.
+Adding a key never changes the active provider.
 
-- localhost cleanup-provider discovery and inference;
-- user-triggered speech/cleanup model and optional runtime downloads;
-- explicitly selected Groq or Gemini processing and connection tests;
-- GitHub Releases update checks.
+Model downloads, optional runtime downloads, connection tests and update
+checks also use the network. See [SECURITY.md](SECURITY.md) for recovery,
+clipboard and temporary transcript storage.
 
 ## Contributing
 
@@ -352,11 +312,3 @@ issues should follow [SECURITY.md](SECURITY.md).
 ## License
 
 [GNU AGPL-3.0-or-later](LICENSE)
-Cloud processing is always opt-in. Groq transcription uses
-`whisper-large-v3`; Gemini transcription uses `gemini-3.5-transcribe` in
-Verbatim mode for Dictation and Smart mode for Scribe. Both upload the
-completed recording only after the shortcut is released and do not type live.
-Gemini Scribe cleanup uses `gemini-3.1-flash-lite` and receives transcript text
-plus optional bounded editor context. API keys are stored in Windows Credential
-Manager or macOS Keychain rather than in Quill's settings file. Adding a key
-never changes the active provider.

@@ -1,16 +1,16 @@
 # Quill on macOS — tester brief
 
 macOS is an unsupported engineering preview. Quill packages a universal Intel +
-Apple Silicon whisper.cpp sidecar with Metal support. Repairs have passed
-physical cloud Dictation, Scribe, Fn shortcuts and full-screen overlay checks on
-an Apple Silicon Mac. The broader matrix remains under verification.
+Apple Silicon whisper.cpp sidecar with Metal support. Earlier builds passed
+physical cloud dictation and full-screen overlay checks on Apple silicon.
+The current flow needs verification across editors.
 This brief describes expected behavior; the [verification record](macos-verification.md)
 distinguishes observed passes from untested paths and published artifacts.
 
 Quill has no telemetry or Quill account requirement. Local speech and local
 cleanup keep processing on the machine. Explicitly selected Groq or Gemini
-speech uploads the completed recording after release; Gemini cleanup receives
-transcript text and any enabled editor context. Provider keys use macOS Keychain.
+speech uploads the completed recording after you stop. English cleanup
+runs locally. Provider keys use macOS Keychain.
 
 ## 1. Install
 
@@ -52,12 +52,10 @@ Screen Recording, Full Disk Access, or Automation permissions for core dictation
 A clean test account across supported macOS versions is still needed to establish
 the minimum CoreGraphics input grants independently of this tester's prior approvals.
 
-Keychain prompts are separate from microphone/Accessibility consent. Only the
-selected cloud speech provider is accessed at startup. Gemini cleanup waits until
-Scribe or an explicit **Check saved key**; local speech/local cleanup opens neither
-cloud item. Passive status checks never open Keychain. Reads and denied results
-are cached for the process; **Retry access** is deliberate. These bounds concern
-Quill store operations, not a guaranteed number of OS dialogs.
+Keychain prompts are separate from microphone and Accessibility consent.
+Passive status checks do not open Keychain. Quill requests a cloud key during
+transcription or a deliberate key check. Reads and denials are cached for
+the process. Use **Retry access** to retry a failure.
 
 A changed ad-hoc executable can lose its OS identity, even at the same path:
 [Apple documents this limitation](https://developer.apple.com/forums/thread/751658).
@@ -72,23 +70,17 @@ unsigned-distribution warnings and possible renewed consent after rebuilds remai
    choose Groq/Gemini and connect your own key. Local speech must show download
    progress; cloud speech must not require a local model. Record the chosen
    path and whether onboarding finishes. Never include the key in a report.
-2. Optional, for the Scribe feature: install [Ollama](https://ollama.com/), then
-   open **Voice → Cleanup model**. Quill must not select a model automatically.
-   Choose TurboSpeak 1.7B (8 GB system RAM minimum) or Qwen 2.5 7B (16 GB
-   system RAM minimum). Skip this if you only want to test Dictation.
+2. Enable **Live preview** for Fluid Speech Pro or Whisper. Check
+   **Clean up speech** in General. No additional model is required.
 
 ## 3. What to test
 
-Quill has two hotkeys. Both are configurable in Settings; note which you used.
+### Dictation
 
-### Dictation — types exactly what you say
-
-The repaired source build uses **Fn / 🌐** for Dictation and **Control ⌃ + Fn**
-for Scribe. Hold the complete shortcut for at least 250 ms. Press Control before
-or together with Fn for Scribe; adding it after Dictation activates cancels that
-recording before starting Scribe. Other sampled keys suppress or cancel a hold.
-General settings offers **Control + Option** and **Command + Control + Option**
-presets for keyboards without a physical Apple Fn key, as well as custom chords.
+Check your configured shortcut under General. Hold **Fn / 🌐** for at least
+250 ms. Other sampled keys can cancel a held modifier shortcut. To type
+while dictating, choose **Tap** instead. The No Fn preset offers
+**Control + Option** for keyboards without a physical Apple Fn key.
 Control + Option can conflict with VoiceOver; choose a custom binding if needed.
 If Fn opens emoji or macOS Dictation, open Keyboard in System Preferences
 (Monterey) or System Settings (Ventura and later). Set "Press 🌐 key to"
@@ -114,19 +106,20 @@ pill must clear on completion, and no opaque white window should remain.
 Report: Did anything appear? Was it correct? Did words duplicate, get dropped,
 or arrive out of order?
 
-### Scribe — cleans up what you say, then asks you to approve it
+### Preview, corrections and recovery
 
-Hold the Scribe hotkey and say:
-
-> "hey so um i wanted to ask if we could move the meeting to tuesday no wait
-> thursday would be better"
-
-Expected: a review window opens with your raw words and a cleaned version. Text
-only reaches the editor after you click Accept.
-
-Report: Did the review window appear? Did the cleaned version say **Thursday**?
-**It must never invent details you did not say** — flag anything added.
-
+1. In TextEdit, say “Please send the report on Tuesday, no, Thursday morning.”
+   Check the preview updates above the microphone with Fluid or Whisper. The
+   text should appear in the document only once, after release.
+2. If cleanup kept Thursday, leave the cursor in place. Use **Undo cleanup**
+   from the menu bar and check the original wording returns. Repeat after moving
+   the cursor. Quill should leave the text untouched. Try **Copy original
+   dictation** before starting another recording. Check it expires after two minutes.
+3. Turn off **Clean up speech** and check the recognizer’s wording is preserved.
+4. Select **Tap**, save, tap Fn, speak and type a marker into TextEdit.
+   Tap again and verify the marker remains before the final insertion.
+5. Select Apple Speech or a cloud provider only if configured for testing.
+   Confirm transcription starts after you stop and no live text is shown.
 ### Dictionary
 
 Settings → **Dictionary** → add: when I say `my email` → type your email
@@ -147,7 +140,7 @@ and a terminal. Report any app where text goes missing or arrives garbled.
 For each problem:
 
 - Build version/commit, install path, and whether the build was signed
-- Local or cloud speech provider, cleanup provider, and permission state
+- Speech provider, cleanup setting and permission state
 - What you did, and which mode
 - What you expected
 - What happened
