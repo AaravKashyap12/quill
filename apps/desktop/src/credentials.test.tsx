@@ -50,16 +50,16 @@ describe("credential access recovery", () => {
 
   it("offers an enabled saved-key check without claiming an unchecked key is missing", () => {
     const html = renderToStaticMarkup(<VoiceView
-      settings={{ ...defaultSettings, cleanupProvider: "gemini" }}
-      savedSettings={{ ...defaultSettings, cleanupProvider: "gemini" }}
+      settings={{ ...defaultSettings, transcriptionProvider: "gemini" }}
+      savedSettings={{ ...defaultSettings, transcriptionProvider: "gemini" }}
       onSelectFluid={() => {}}
-      update={() => {}} providers={[]}
+      update={() => {}}
       cloudStatuses={[{ provider: "gemini", configured: false, status: "unchecked", message: null }]}
-      onDetectProviders={async () => {}} onCloudStatusChange={async () => {}}
+      onCloudStatusChange={async () => {}}
     />);
     expect(html).toMatch(/<button[^>]*>Check saved key<\/button>/);
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Check saved key<\/button>/);
-    expect(html).toContain("Gemini access not checked");
+    expect(html).toContain("Saved key access has not been checked this session.");
     expect(html).not.toContain("Gemini key needed");
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -69,9 +69,9 @@ describe("credential access recovery", () => {
       settings={{ ...defaultSettings, transcriptionProvider: "groq" }}
       savedSettings={{ ...defaultSettings, transcriptionProvider: "groq" }}
       onSelectFluid={() => {}}
-      update={() => {}} providers={[]}
+      update={() => {}}
       cloudStatuses={[{ provider: "groq", configured: false, status: "error", message: "Keychain <denied>" }]}
-      onDetectProviders={async () => {}} onCloudStatusChange={async () => {}}
+      onCloudStatusChange={async () => {}}
     />);
     expect(html).toMatch(/<button[^>]*>Retry access<\/button>/);
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Retry access<\/button>/);

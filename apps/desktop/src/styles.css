@@ -1087,7 +1087,7 @@ button:disabled {
   .onboarding-progress {
     display: grid;
     margin: 0;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
   }
 
@@ -4551,7 +4551,35 @@ button:disabled {
    One persistent, hardware-like object. State layers share the same stage so
    speech can settle into dots, lines, and finally output without swapping the
    surrounding surface. */
+.dictation-caption {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  display: flex;
+  justify-content: center;
+  width: min(420px, calc(100vw - 28px));
+  pointer-events: none;
+}
+
+.dictation-caption span {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 106px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 10px 16px;
+  border-radius: 16px;
+  color: #faf9f4;
+  background: #202422f5;
+  border: 1px solid #ffffff24;
+  box-shadow: 0 4px 14px #0002;
+  font-size: 15px;
+  line-height: 21px;
+  text-align: center;
+}
+
 .voice-pill-wrap {
+  position: relative;
   display: grid;
   width: 164px;
   height: 52px;

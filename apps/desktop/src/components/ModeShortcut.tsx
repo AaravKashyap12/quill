@@ -143,7 +143,7 @@ export function ModeShortcut({
   const Icon = isDictation ? Mic : PenLine;
   const title = isDictation ? "Dictation" : "Scribe";
   const description = isDictation
-    ? "Raw words, inserted when you stop"
+    ? "Speak, then stop to insert at the cursor"
     : "Corrections resolved before typing";
   const hotkeyLabel = formatHotkey(settings, mode);
   const fragments = chordFragments(hotkeyLabel);

@@ -20,7 +20,7 @@ export function GeneralView({ settings, speechLabel, onOpenTranscription, update
   return (
     <div className="view-stack">
       <header className="view-heading">
-        <h1>Two shortcuts. Always ready.</h1>
+        <h1>Speak with one shortcut.</h1>
       </header>
 
       <MacAccessibilityNotice />
@@ -37,7 +37,7 @@ export function GeneralView({ settings, speechLabel, onOpenTranscription, update
 
       <section aria-labelledby="hotkeys-title">
         <div className="section-heading">
-          <h2 id="hotkeys-title">Global hotkeys</h2>
+          <h2 id="hotkeys-title">Global shortcut</h2>
           <span>Click a shortcut, then press a new combination.</span>
         </div>
         <div className="shortcut-list">
@@ -47,20 +47,12 @@ export function GeneralView({ settings, speechLabel, onOpenTranscription, update
             onChange={(hotkey) => onHotkey("dictation", hotkey)}
             onPreview={(active) => onPreview("dictation", active)}
           />
-          <ModeShortcut
-            mode="scribe"
-            settings={settings}
-            onChange={(hotkey) => onHotkey("scribe", hotkey)}
-            onPreview={(active) => onPreview("scribe", active)}
-          />
         </div>
         {isMac() && (
           <div className="settings-group">
-            {(["dictation", "scribe"] as const).map((mode) => (
-              <SettingRow key={mode} label={`${mode === "dictation" ? "Dictation" : "Scribe"} preset`}>
-                <MacShortcutPreset mode={mode} settings={settings} onChange={(hotkey) => onHotkey(mode, hotkey)} />
-              </SettingRow>
-            ))}
+            <SettingRow label="Dictation preset">
+              <MacShortcutPreset mode="dictation" settings={settings} onChange={(hotkey) => onHotkey("dictation", hotkey)} />
+            </SettingRow>
             <p className="privacy-note mac-shortcut-hint">
               If Fn opens Emoji, switches input source, or starts Apple Dictation, set System Settings → Keyboard → Press <Globe className="inline-key-icon" size={14} aria-label="Globe" /> key to → Do Nothing.
               For a keyboard without Apple Fn, select No Fn above. Custom shortcuts can still be recorded.
@@ -77,12 +69,10 @@ export function GeneralView({ settings, speechLabel, onOpenTranscription, update
           <SettingRow
             label="Dictation activation"
             description={settings.dictationHotkey.behavior === "tap-to-lock"
-              ? isModifierOnlyMacHotkey(settings.dictationHotkey)
-                ? "Tap and release the shortcut to start. Tap again to stop and insert."
-                : "Tap once to start. Tap again to stop and insert."
+              ? "Tap once, then type while you speak. Tap again to insert at the cursor in the original field."
               : isModifierOnlyMacHotkey(settings.dictationHotkey)
-              ? "Hold only the shortcut keys for 250 ms to start. Release to insert; other keys cancel."
-              : "Hold the shortcut, or tap once to start and again to stop."}
+              ? "Hold for 250 ms. Release to insert. Other keys cancel. Choose Tap to type while speaking."
+              : "Hold to speak and release to insert. Choose Tap to type while speaking."}
           >
             <div className="activation-toggle" role="group" aria-label="Dictation activation">
               {(["hold", "tap-to-lock"] as const).map((behavior) => (
@@ -100,50 +90,20 @@ export function GeneralView({ settings, speechLabel, onOpenTranscription, update
               ))}
             </div>
           </SettingRow>
-          <SettingRow
-            label="Scribe activation"
-            description={settings.scribeHotkey.behavior === "tap-to-lock"
-              ? isModifierOnlyMacHotkey(settings.scribeHotkey)
-                ? "Tap and release the shortcut to start. Tap again to stop and review."
-                : "Tap once to start. Tap again to stop and review."
-              : isModifierOnlyMacHotkey(settings.scribeHotkey)
-              ? "Hold only the shortcut keys for 250 ms to start. Release to review; other keys cancel."
-              : "Configure Scribe independently from Dictation."}
-          >
-            <div className="activation-toggle" role="group" aria-label="Scribe activation">
-              {(["hold", "tap-to-lock"] as const).map((behavior) => (
-                <button
-                  key={behavior}
-                  type="button"
-                  className={settings.scribeHotkey.behavior === behavior ? "is-active" : ""}
-                  aria-pressed={settings.scribeHotkey.behavior === behavior}
-                  onClick={() =>
-                    onHotkey("scribe", { ...settings.scribeHotkey, behavior })
-                  }
-                >
-                  {behavior === "hold" ? "Hold" : "Tap"}
-                </button>
-              ))}
-            </div>
+          {settings.transcriptionProvider === "local" && (
+            <SettingRow label="Live preview" description="See provisional words above the microphone. Quill inserts the final text once, when you stop.">
+              <Switch label="Live preview" checked={settings.livePreview} onChange={(checked) => update("livePreview", checked)} />
+            </SettingRow>
+          )}
+          <SettingRow label="Clean up speech" description="Remove hesitations, add punctuation and fix clear spoken corrections in English. Runs on this device.">
+            <Switch label="Clean up speech" checked={settings.smartDictation} onChange={(checked) => update("smartDictation", checked)} />
           </SettingRow>
-          <SettingRow
-            label="Default style"
-            description="Used when Quill can't identify the app you're typing into. Scribe only; Dictation types verbatim."
-          >
-            <select
-              value={settings.defaultRegister}
-              onChange={(event) =>
-                update("defaultRegister", event.target.value as AppSettings["defaultRegister"])
-              }
-              aria-label="Default style"
-            >
-              <option value="generic">General text</option>
-              <option value="email">Email</option>
-              <option value="chat">Chat message</option>
-              <option value="prompt">AI prompt</option>
-              <option value="notes">Notes</option>
-            </select>
-          </SettingRow>
+          {settings.smartDictation && (
+            <p className="privacy-note mac-shortcut-hint">
+              {isMac() ? "Choose Undo cleanup from Quill’s menu bar icon while the cursor is still after your text. " : ""}
+              Use Copy original dictation in the {isMac() ? "menu bar" : "tray"} for two minutes after a cleanup, until your next recording.
+            </p>
+          )}
           <SettingRow
             label="Launch at startup"
             description="Start Quill in the tray when you sign in."

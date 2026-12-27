@@ -74,6 +74,8 @@ export interface AppSettings {
   cleanupBaseUrl: string;
   trailingBufferMs: number;
   launchAtStartup: boolean;
+  smartDictation: boolean;
+  livePreview: boolean;
   keepRecoveryAudio: boolean;
   dictionary: DictionaryEntry[];
   dismissedSuggestions: DictionarySuggestion[];

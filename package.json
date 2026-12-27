@@ -2,7 +2,7 @@
   "name": "quill",
   "version": "0.4.12",
   "private": true,
-  "description": "Free, local-first voice dictation with separate Dictation and Scribe hotkeys.",
+  "description": "Free, local-first voice dictation with one shortcut and optional English cleanup.",
   "license": "AGPL-3.0-or-later",
   "packageManager": "pnpm@10.12.1",
   "workspaces": [

@@ -12,7 +12,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
 import { BrandMark } from "./components/BrandMark";
-import { isScribeReady } from "./scribe";
 import { speechSelectionLabel, speechSetupFor } from "./speechSetup";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
 import {
@@ -25,14 +24,11 @@ import { ScribeReviewWindow } from "./components/ScribeReviewWindow";
 import { Onboarding } from "./components/Onboarding";
 import { defaultSettings, initialRuntimeStatus } from "./defaults";
 import {
-  cleanupProviderForSetup,
   fluidModel,
   modelDownloadBytes,
-  type SetupScribeRoute,
   type SetupSpeechRoute,
 } from "./onboarding";
 import {
-  detectProviders,
   downloadWhisperModel,
   getSystemProfile,
   appleSpeechSupported,
@@ -51,7 +47,6 @@ import type {
   HotkeyConfig,
   Mode,
   NavigationSection,
-  ProviderStatus,
   ProviderKeyStatus,
   RuntimeStatus,
   SystemProfile,
@@ -135,7 +130,6 @@ function SettingsApp() {
     });
     return () => { current = false; };
   }, [appleLanguage]);
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [cloudStatuses, setCloudStatuses] = useState<ProviderKeyStatus[]>([
     { provider: "groq", configured: false, status: "unchecked", message: null },
     { provider: "gemini", configured: false, status: "unchecked", message: null },
@@ -143,7 +137,6 @@ function SettingsApp() {
   const [runtime, setRuntime] = useState<RuntimeStatus>(initialRuntimeStatus);
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [providersChecked, setProvidersChecked] = useState(false);
   const [initialising, setInitialising] = useState(true);
   const [systemProfile, setSystemProfile] = useState<SystemProfile | null>(null);
   const [providerSetup, setSpeechSetup] = useState<SpeechSetupState>({
@@ -326,12 +319,6 @@ function SettingsApp() {
   }, []);
 
   useEffect(() => {
-    void refreshProviders()
-      .catch(() => setProviders([]))
-      .finally(() => setProvidersChecked(true));
-  }, []);
-
-  useEffect(() => {
     if (!isTauri()) return;
     const unlisten = listen<RuntimeStatus>("runtime://status", (event) => {
       setRuntime(event.payload);
@@ -398,10 +385,6 @@ function SettingsApp() {
     setSaved(false);
   }
 
-  async function refreshProviders() {
-    setProviders(await detectProviders());
-  }
-
   async function refreshCloudStatuses(tested?: ProviderKeyStatus) {
     const statuses = await Promise.all([
       getProviderKeyStatus("groq"),
@@ -464,30 +447,25 @@ function SettingsApp() {
     await startSpeechDownload(modelId);
   }
 
-  async function finishOnboarding(openScribe: boolean) {
+  async function finishOnboarding() {
     const next = {
       ...savedSettings.current,
       language: savedSettings.current.transcriptionProvider === "apple" ? "auto" : savedSettings.current.language,
       onboardingCompleted: true,
-      scribeSetupDismissed:
-        openScribe || scribeReady ? savedSettings.current.scribeSetupDismissed : true,
     };
     await persistSettings(next);
     savedSettings.current = next;
     setSettings(next);
     setOnboardingRequired(false);
-    if (openScribe) openVoiceSetup("scribe");
   }
 
   async function chooseOnboardingProviders(
     speech: SetupSpeechRoute,
-    scribe: SetupScribeRoute,
   ) {
     setupGeneration.current += 1;
     const next: AppSettings = {
       ...savedSettings.current,
       transcriptionProvider: speech,
-      cleanupProvider: cleanupProviderForSetup(scribe),
       speechModelSetupAttempted:
         speech !== "local" || savedSettings.current.speechModelSetupAttempted,
     };
@@ -549,35 +527,15 @@ function SettingsApp() {
     return tested;
   }
 
-  function openVoiceSetup(target: "speech" | "scribe") {
+  function openVoiceSetup() {
     setSection("voice");
-    if (target === "scribe") void refreshProviders();
     window.setTimeout(() => {
-      const heading = document.getElementById(target === "scribe" ? "scribe-title" : "recognition-title");
+      const heading = document.getElementById("recognition-title");
       heading?.scrollIntoView({ block: "start" });
-      if (target === "speech") heading?.focus({ preventScroll: true });
+      heading?.focus({ preventScroll: true });
     }, 80);
   }
 
-  function dismissScribeSetup() {
-    const persisted = {
-      ...savedSettings.current,
-      scribeSetupDismissed: true,
-    };
-    savedSettings.current = persisted;
-    setSettings((current) => ({ ...current, scribeSetupDismissed: true }));
-    void persistSettings(persisted);
-  }
-
-  const scribeReady = isScribeReady(settings, providers, cloudStatuses);
-  const cleanupAccessUnchecked = settings.cleanupProvider === "gemini" &&
-    cloudStatuses.some((status) => status.provider === "gemini" && status.status === "unchecked");
-  const showScribeSetup =
-    providersChecked &&
-    settings.cleanupProvider !== "disabled" &&
-    !settings.scribeSetupDismissed &&
-    !cleanupAccessUnchecked &&
-    !scribeReady;
   const speechPercent =
     speechSetup.bytesTotal > 0
       ? Math.min(
@@ -602,14 +560,12 @@ function SettingsApp() {
         settings={settings}
         profile={systemProfile}
         speech={speechSetup}
-        scribeReady={scribeReady}
         cloudStatuses={cloudStatuses}
         runtime={runtime}
         onChooseProviders={chooseOnboardingProviders}
         onStartSpeech={startOnboardingSpeech}
         onRetrySpeech={() => void startSpeechDownload()}
         onConnectCloud={connectOnboardingCloud}
-        onModelsChanged={() => void refreshProviders()}
         onFinish={finishOnboarding}
       />
     );
@@ -648,7 +604,7 @@ function SettingsApp() {
             <button
               type="button"
               className={`sidebar-download is-${speechSetup.phase}`}
-              onClick={() => openVoiceSetup("speech")}
+              onClick={openVoiceSetup}
               aria-label="Open speech setup"
             >
               <span className="sidebar-download__title">
@@ -679,7 +635,7 @@ function SettingsApp() {
           <div className="sidebar-privacy">
             <LockKeyhole size={14} />
             <span>
-              {["groq", "gemini"].includes(savedSettings.current.transcriptionProvider) || savedSettings.current.cleanupProvider === "gemini"
+              {["groq", "gemini"].includes(savedSettings.current.transcriptionProvider)
                 ? "Cloud is used only for selected providers"
                 : "Processing stays on this device"}
             </span>
@@ -703,17 +659,15 @@ function SettingsApp() {
             <FirstRunSetup
               speechProvider={settings.transcriptionProvider}
               speech={speechSetup}
-              showScribeSetup={showScribeSetup}
               onOpenVoice={openVoiceSetup}
               onRetrySpeech={() => void startSpeechDownload()}
-              onDismissScribe={dismissScribeSetup}
             />
           ) : null}
           {section === "general" ? (
             <GeneralView
               settings={settings}
               speechLabel={speechSelectionLabel(savedSettings.current)}
-              onOpenTranscription={() => openVoiceSetup("speech")}
+              onOpenTranscription={openVoiceSetup}
               update={update}
               onHotkey={updateHotkey}
               onPreview={showPreview}
@@ -727,9 +681,7 @@ function SettingsApp() {
               savedSettings={savedSettings.current}
               onSelectFluid={() => updateDraft({ transcriptionProvider: "local", whisperModel: fluidModel.id })}
               update={update}
-              providers={providers}
               cloudStatuses={cloudStatuses}
-              onDetectProviders={refreshProviders}
               onCloudStatusChange={refreshCloudStatuses}
             />
           ) : null}

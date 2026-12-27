@@ -89,8 +89,8 @@
     ],
     "targets": "all",
     "category": "Productivity",
-    "shortDescription": "Local voice dictation with Dictation and Scribe hotkeys.",
-    "longDescription": "Quill types raw live speech with one global hotkey and resolves spoken self-corrections with another. Recognition and cleanup run locally.",
+    "shortDescription": "Local voice dictation with one shortcut.",
+    "longDescription": "See words as you speak with Fluid Speech Pro or Whisper. Quill can clean up English on device and inserts the final text when you stop.",
     "copyright": "Copyright © 2026 Quill contributors",
     "windows": {
       "wix": {

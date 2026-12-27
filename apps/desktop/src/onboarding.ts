@@ -1,9 +1,8 @@
-import type { AppSettings, SystemProfile } from "./types";
+import type { SystemProfile } from "./types";
 
 export type SetupLanguage = "english" | "multilingual";
 export type SetupPriority = "fast" | "balanced" | "accurate";
 export type SetupSpeechRoute = "local" | "apple" | "groq" | "gemini";
-export type SetupScribeRoute = "disabled" | "local" | "gemini";
 
 export interface SetupDataPath {
   audio: string;
@@ -113,17 +112,9 @@ export function modelDownloadBytes(id: string): number {
   return MODEL_BYTES[tier] ?? 0;
 }
 
-export function cleanupProviderForSetup(
-  route: SetupScribeRoute,
-): AppSettings["cleanupProvider"] {
-  if (route === "gemini") return "gemini";
-  if (route === "disabled") return "disabled";
-  return "local";
-}
-
 export function describeSetupPath(
   speech: SetupSpeechRoute,
-  scribe: SetupScribeRoute,
+  clean: boolean,
 ): SetupDataPath {
   return {
     audio:
@@ -132,11 +123,6 @@ export function describeSetupPath(
         : speech === "gemini"
           ? "Sent to Gemini after you finish"
         : "Processed on this device",
-    transcript:
-      scribe === "gemini"
-        ? "Sent to Gemini for Scribe"
-        : scribe === "local"
-          ? "Refined on this device"
-          : "No Scribe cleanup",
+    transcript: clean ? "Cleaned on this device" : "Inserted as transcribed",
   };
 }

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mode } from "../types";
-import { RecordingOverlay, type VoicePillPhase } from "./RecordingOverlay";
+import { readableTail, RecordingOverlay, type VoicePillPhase } from "./RecordingOverlay";
 
 type Surface = {
   mode: Mode;
@@ -187,4 +187,13 @@ describe("overlay dismissal lifetime", () => {
     vi.advanceTimersByTime(3000);
     expect(harness.dismiss).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the newest words visible without splitting a Unicode character", () => {
+  expect(readableTail("  Send   it to Bob  ")).toBe("Send it to Bob");
+  const text = readableTail("🎙".repeat(120) + " Wednesday morning.");
+  expect(text.startsWith("…")).toBe(true);
+  expect(text.endsWith("Wednesday morning.")).toBe(true);
+  expect(Array.from(text).length).toBeLessThanOrEqual(84);
+  expect(text).not.toMatch(/[\uD800-\uDFFF]/u);
 });

@@ -62,6 +62,13 @@ function phaseLabel(phase: VoicePillPhase, mode: Mode, message?: string | null) 
   return `${mode === "dictation" ? "Dictation" : "Scribe"} ready`;
 }
 
+export function readableTail(value: string) {
+  const characters = Array.from(value.trim().replace(/\s+/g, " "));
+  if (characters.length <= 84) return characters.join("");
+  const tail = characters.slice(-81).join("");
+  return "…" + tail.replace(/^\S{1,12} /, "");
+}
+
 function previewText(value?: string | null) {
   const normalized = value?.replace(/\s+/g, " ").trim();
   if (!normalized) return "Done";
@@ -106,7 +113,10 @@ export function RecordingOverlay({
       if (dismissTimer.current !== null) window.clearTimeout(dismissTimer.current);
       if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
       dismissTimer.current = window.setTimeout(() => setPhase("dismissing"), holdMs);
-      hideTimer.current = window.setTimeout(() => void dismissVoiceOverlay(), holdMs + 210);
+      hideTimer.current = window.setTimeout(() => {
+        setPreview(null);
+        void dismissVoiceOverlay();
+      }, holdMs + 210);
     };
 
     const applyEvent = (event: VoicePillEvent) => {
@@ -115,10 +125,9 @@ export function RecordingOverlay({
       clearTimers();
 
       setMessage(event.message ?? null);
-      if (event.preview) setPreview(event.preview);
+      setPreview(event.preview ?? null);
 
       if (event.state === "starting" || event.state === "recording") {
-        setPreview(null);
         setPhase(event.state);
         return;
       }
@@ -131,7 +140,6 @@ export function RecordingOverlay({
 
       if (event.state === "complete") {
         if (mode === "scribe") {
-          setPreview(event.preview ?? null);
           setPhase("reviewing");
           return;
         }
@@ -198,6 +206,8 @@ export function RecordingOverlay({
     hideTimer.current = window.setTimeout(() => void dismissVoiceOverlay(), 220);
   };
 
+  const liveText = mode === "dictation" && phase === "recording" && preview
+    ? readableTail(preview) : null;
   const expanded = composerVisible;
   const completed = phase === "complete" || phase === "collapsing";
   const showStatusBadge = completed || phase === "error";
@@ -218,6 +228,13 @@ export function RecordingOverlay({
       animate={{ width: expanded ? 440 : 164, height: expanded ? 330 : 52 }}
       transition={surfaceTransition}
     >
+      {liveText && (
+        <motion.div className="dictation-caption" role="status" aria-live="polite" aria-atomic="true"
+          initial={reducedMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: reducedMotion ? 0 : 0.15 }}>
+          <span dir="auto">{liveText}</span>
+        </motion.div>
+      )}
       <motion.section
         layout
         className={`voice-pill mode-${mode} is-${phase}`}
@@ -314,7 +331,7 @@ export function RecordingOverlay({
                       initial={reducedMotion ? false : { opacity: 0, y: 2 }}
                       animate={{ opacity: 1, y: 0 }}
                     >
-                      {message || "Couldn't process audio"}<small>Retry</small>
+                      {message || "Couldn't process audio"}
                     </motion.span>
                   ) : stageMessage ? (
                     <motion.span
