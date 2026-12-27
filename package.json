@@ -1,6 +1,6 @@
 {
   "name": "quill",
-  "version": "0.4.12",
+  "version": "0.5.0",
   "private": true,
   "description": "Free, local-first voice dictation with one shortcut and optional English cleanup.",
   "license": "AGPL-3.0-or-later",
