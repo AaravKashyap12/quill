@@ -58,6 +58,11 @@ pub enum TargetInjection {
     Unavailable,
 }
 
+#[cfg(target_os = "macos")]
+pub fn restore_original(target: &InsertionTarget, inserted: &str, original: &str) -> bool {
+    macos::restore_original(&target.inner, inserted, original)
+}
+
 /// Captures the intended destination before Quill shows its overlay or starts
 /// audio. On Windows this is deliberately independent of the global keyboard
 /// stream that `SendInput` uses later.
@@ -212,7 +217,7 @@ pub fn inject_text_to_target(target: &InsertionTarget, text: &str) -> Result<Tar
                 macos::target_is_available(&target.inner)
                     && macos::target_is_foreground(&target.inner)
             },
-            macos::paste,
+            || macos::paste_to_target(&target.inner),
         )
     }
 

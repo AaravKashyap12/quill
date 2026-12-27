@@ -23,7 +23,6 @@ import {
   speechModelLabel,
   type SetupLanguage,
   type SetupPriority,
-  type SetupScribeRoute,
   type SetupSpeechRoute,
 } from "../onboarding";
 import { speechSelectionLabel } from "../speechSetup";
@@ -35,25 +34,22 @@ import type {
   RuntimeStatus,
   SystemProfile,
 } from "../types";
-import { LocalScribeModel } from "./LocalScribeModel";
 import { cancelWhisperDownload } from "../tauri";
 import { BrandMark } from "./BrandMark";
 import { OnboardingPractice } from "./OnboardingPractice";
 import type { SpeechSetupState } from "./FirstRunSetup";
 
-type SetupStep = "welcome" | "choices" | "speech" | "scribe" | "ready";
+type SetupStep = "welcome" | "choices" | "speech" | "ready";
 
 interface OnboardingProps {
   appleAvailable?: boolean;
   settings: AppSettings;
   profile: SystemProfile;
   speech: SpeechSetupState;
-  scribeReady: boolean;
   cloudStatuses: ProviderKeyStatus[];
   runtime: RuntimeStatus;
   onChooseProviders: (
     speech: SetupSpeechRoute,
-    scribe: SetupScribeRoute,
   ) => Promise<void>;
   onStartSpeech: (modelId: string, language: string) => Promise<void>;
   onRetrySpeech: () => void;
@@ -61,8 +57,7 @@ interface OnboardingProps {
     provider: CloudProvider,
     key?: string,
   ) => Promise<ProviderKeyStatus>;
-  onModelsChanged: () => void;
-  onFinish: (openScribe: boolean) => Promise<void>;
+  onFinish: () => Promise<void>;
 }
 
 interface CloudKeySetupProps {
@@ -75,12 +70,11 @@ interface CloudKeySetupProps {
   onStatus: (status: ProviderKeyStatus) => void;
 }
 
-const steps: SetupStep[] = ["welcome", "choices", "speech", "scribe", "ready"];
+const steps: SetupStep[] = ["welcome", "choices", "speech", "ready"];
 const stepLabels: Record<SetupStep, string> = {
   welcome: "Welcome",
   choices: "Choose",
   speech: "Speech",
-  scribe: "Scribe",
   ready: "Ready",
 };
 
@@ -208,7 +202,6 @@ export function Onboarding({
   settings,
   profile,
   speech,
-  scribeReady,
   cloudStatuses,
   runtime,
   onChooseProviders,
@@ -216,18 +209,10 @@ export function Onboarding({
   onRetrySpeech,
   onConnectCloud,
   onFinish,
-  onModelsChanged,
 }: OnboardingProps) {
   const [step, setStep] = useState<SetupStep>("welcome");
   const [speechRoute, setSpeechRoute] = useState<SetupSpeechRoute>(
     settings.transcriptionProvider,
-  );
-  const [scribeRoute, setScribeRoute] = useState<SetupScribeRoute>(
-    settings.cleanupProvider === "gemini"
-      ? "gemini"
-      : settings.cleanupProvider === "disabled"
-        ? "disabled"
-        : "local",
   );
   const [language, setLanguage] = useState<SetupLanguage>(
     settings.language === "en" ? "english" : "multilingual",
@@ -240,7 +225,7 @@ export function Onboarding({
     () => recommendSpeechModel(profile, language, priority),
     [language, priority, profile],
   );
-  const dataPath = describeSetupPath(speechRoute, scribeRoute);
+  const dataPath = describeSetupPath(speechRoute, settings.smartDictation);
   const percent = progressPercent(speech);
   const currentIndex = steps.indexOf(step);
   const groqConnected = statuses.some(
@@ -266,7 +251,7 @@ export function Onboarding({
   async function continueFromChoices() {
     setActionError(null);
     try {
-      await onChooseProviders(speechRoute, scribeRoute);
+      await onChooseProviders(speechRoute);
       if (speechRoute === "apple") completeSpeechStep();
       else setStep("speech");
     } catch (cause) {
@@ -286,28 +271,17 @@ export function Onboarding({
     }
   }
 
-  async function finish(openScribe: boolean) {
+  async function finish() {
     setActionError(null);
     try {
-      await onFinish(openScribe);
+      await onFinish();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : String(cause));
     }
   }
 
   function completeSpeechStep() {
-    setStep(scribeRoute === "disabled" ? "ready" : "scribe");
-  }
-
-  async function skipLocalScribe() {
-    setActionError(null);
-    try {
-      await onChooseProviders(speechRoute, "disabled");
-      setScribeRoute("disabled");
-      setStep("ready");
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : String(cause));
-    }
+    setStep("ready");
   }
 
   return (
@@ -320,7 +294,7 @@ export function Onboarding({
           </div>
           <ol
             className="onboarding-progress"
-            aria-label={`Setup step ${currentIndex + 1} of 5`}
+            aria-label={`Setup step ${currentIndex + 1} of ${steps.length}`}
           >
             {steps.map((item, index) => (
               <li
@@ -348,8 +322,8 @@ export function Onboarding({
                 Set up Quill for your voice.
               </h1>
               <p className="onboarding-lede">
-                Choose where speech and Scribe run, connect anything you need,
-                then try your shortcuts before setup ends.
+                Choose where Quill transcribes your voice, then try your shortcut.
+                Speech cleanup runs on your device.
               </p>
               <ul className="onboarding-promise" aria-label="Setup details">
                 <li>About 2 minutes</li>
@@ -369,11 +343,10 @@ export function Onboarding({
           {step === "choices" ? (
             <div className="onboarding-panel">
               <h1 id="onboarding-title" ref={headingRef} tabIndex={-1}>
-                Choose how Quill should work.
+                Where should Quill listen?
               </h1>
               <p className="onboarding-lede compact">
-                Local stays private. Cloud can feel lighter on
-                slower computers, but sends only the named data.
+                Local models work offline after setup. Cloud providers receive your recording when you stop.
               </p>
               <fieldset className="onboarding-fieldset">
                 <legend>Transcription</legend>
@@ -430,56 +403,6 @@ export function Onboarding({
                     </span>
                     <strong>Gemini Cloud</strong>
                     <small>25 free transcriptions a day</small>
-                  </label>
-                </div>
-              </fieldset>
-              <fieldset className="onboarding-fieldset">
-                <legend>Scribe cleanup</legend>
-                <div className="onboarding-options is-three">
-                  <label
-                    className={scribeRoute === "disabled" ? "is-selected" : ""}
-                  >
-                    <input
-                      type="radio"
-                      name="scribe-route"
-                      checked={scribeRoute === "disabled"}
-                      onChange={() => setScribeRoute("disabled")}
-                    />
-                    <span className="option-icon">
-                      <Check size={17} aria-hidden="true" />
-                    </span>
-                    <strong>Not now</strong>
-                    <small>Dictation only</small>
-                  </label>
-                  <label
-                    className={scribeRoute === "local" ? "is-selected" : ""}
-                  >
-                    <input
-                      type="radio"
-                      name="scribe-route"
-                      checked={scribeRoute === "local"}
-                      onChange={() => setScribeRoute("local")}
-                    />
-                    <span className="option-icon">
-                      <HardDrive size={17} aria-hidden="true" />
-                    </span>
-                    <strong>Local model</strong>
-                    <small>Transcript stays here</small>
-                  </label>
-                  <label
-                    className={scribeRoute === "gemini" ? "is-selected" : ""}
-                  >
-                    <input
-                      type="radio"
-                      name="scribe-route"
-                      checked={scribeRoute === "gemini"}
-                      onChange={() => setScribeRoute("gemini")}
-                    />
-                    <span className="option-icon">
-                      <Sparkles size={17} aria-hidden="true" />
-                    </span>
-                    <strong>Gemini</strong>
-                    <small>Transcript is sent to Google</small>
                   </label>
                 </div>
               </fieldset>
@@ -779,83 +702,6 @@ export function Onboarding({
             </div>
           ) : null}
 
-          {step === "scribe" && scribeRoute === "gemini" ? (
-            <div className="onboarding-panel">
-              <h1 id="onboarding-title" ref={headingRef} tabIndex={-1}>
-                Connect Gemini for Scribe.
-              </h1>
-              <p className="onboarding-lede compact">
-                Only transcript text and relevant selected context are sent to
-                Gemini when you use Scribe.
-              </p>
-              <CloudKeySetup
-                provider="gemini"
-                status={statuses.find((status) => status.provider === "gemini")}
-                onConnect={onConnectCloud}
-                onStatus={updateStatus}
-              />
-              <div className="onboarding-actions">
-                <button
-                  className="ghost-action"
-                  type="button"
-                  onClick={() => setStep(speechRoute === "apple" ? "choices" : "speech")}
-                >
-                  <ArrowLeft size={14} aria-hidden="true" /> Back
-                </button>
-                <button
-                  className="primary-button"
-                  type="button"
-                  disabled={!geminiConnected}
-                  onClick={() => setStep("ready")}
-                >
-                  Continue <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {step === "scribe" && scribeRoute === "local" ? (
-            <div className="onboarding-panel is-centered">
-              <h1 id="onboarding-title" ref={headingRef} tabIndex={-1}>
-                {scribeReady
-                  ? "Local Scribe is ready."
-                  : "Set up a local Scribe model."}
-              </h1>
-              <p className="onboarding-lede compact">
-                {scribeReady
-                  ? "Scribe can refine wording without sending transcript text away."
-                  : "Download the optional 2.50 GB model once, then use Scribe offline without another app."}
-              </p>
-              <LocalScribeModel onChange={onModelsChanged} />
-              <div className="onboarding-choice-actions">
-                {scribeReady ? (
-                  <button
-                    className="primary-button"
-                    type="button"
-                    onClick={() => setStep("ready")}
-                  >
-                    Continue <ArrowRight size={14} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      className="ghost-action"
-                      type="button"
-                      onClick={() => void skipLocalScribe()}
-                    >
-                      Not now
-                    </button>
-                  </>
-                )}
-              </div>
-              {actionError ? (
-                <p className="onboarding-error" role="alert">
-                  {actionError}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
           {step === "ready" ? (
             <div className="onboarding-panel">
               <h1 id="onboarding-title" ref={headingRef} tabIndex={-1}>
@@ -869,27 +715,16 @@ export function Onboarding({
                 <div>
                   <dt>
                     <strong>Dictation</strong>
-                    <span>Exactly what you say</span>
+                    <span>{settings.dictationHotkey.behavior === "hold" ? "Hold to speak. Release to insert." : "Tap to start and again to insert."}</span>
                   </dt>
                   <dd>{formatHotkey(settings, "dictation")}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <strong>Scribe</strong>
-                    <span>
-                      {scribeRoute === "disabled"
-                        ? "Set up later in Voice"
-                        : "Refine, review, then insert"}
-                    </span>
-                  </dt>
-                  <dd>{formatHotkey(settings, "scribe")}</dd>
                 </div>
               </dl>
               <OnboardingPractice hotkey={settings.dictationHotkey} runtime={runtime} />
               <button
                 className="primary-button onboarding-primary"
                 type="button"
-                onClick={() => void finish(false)}
+                onClick={() => void finish()}
               >
                 Open Quill <ArrowRight size={14} aria-hidden="true" />
               </button>

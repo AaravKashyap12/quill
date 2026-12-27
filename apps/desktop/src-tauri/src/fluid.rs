@@ -79,6 +79,7 @@ async fn install(
         .map_err(|e| e.to_string())
 }
 
+#[derive(Clone)]
 pub struct Engine {
     helper: PathBuf,
     directory: PathBuf,

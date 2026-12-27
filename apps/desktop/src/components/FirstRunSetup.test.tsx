@@ -18,7 +18,7 @@ describe("General speech setup recovery", () => {
     const tree = FirstRunSetup({
       speechProvider,
       speech: { phase: "error", modelId: speechProvider === "local" ? "base.en" : "Cloud speech", bytesDownloaded: 0, bytesTotal: 0, error: "Access denied" },
-      showScribeSetup: false, onOpenVoice: openVoice, onRetrySpeech: download, onDismissScribe: vi.fn(),
+      onOpenVoice: openVoice, onRetrySpeech: download,
     });
     const primary = primaryButton(tree);
     expect(primary).toBeDefined();
@@ -28,7 +28,7 @@ describe("General speech setup recovery", () => {
       expect(openVoice).not.toHaveBeenCalled();
     } else {
       expect(download).not.toHaveBeenCalled();
-      expect(openVoice).toHaveBeenCalledWith("speech");
+      expect(openVoice).toHaveBeenCalledOnce();
       expect(Children.toArray(primary!.children).join("")).toContain("Connect speech provider");
     }
   });

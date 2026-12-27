@@ -12,7 +12,7 @@ const { effects, stateChanges, hooks, view } = vi.hoisted(() => ({
   effects: [] as Array<() => unknown>,
   stateChanges: [] as Array<{ initial: unknown; next: unknown }>,
   hooks: { cursor: 0, values: [] as unknown[] },
-  view: { update: null as null | (<K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void), speech: null as SpeechSetupState | null, showScribeSetup: false },
+  view: { update: null as null | (<K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void), speech: null as SpeechSetupState | null },
 }));
 
 // Collect mount effects without a DOM; child surfaces have separate lifecycles.
@@ -37,8 +37,8 @@ vi.mock("./components/Onboarding", () => ({ Onboarding: vi.fn(() => null) }));
 vi.mock("./views/GeneralView", () => ({ GeneralView: ({ update }: { update: typeof view.update }) => {
   view.update = update; return <div>General settings</div>;
 } }));
-vi.mock("./components/FirstRunSetup", () => ({ FirstRunSetup: ({ speech, showScribeSetup }: { speech: SpeechSetupState; showScribeSetup: boolean }) => {
-  view.speech = speech; view.showScribeSetup = showScribeSetup; return <div>{speech.modelId}: {speech.phase}</div>;
+vi.mock("./components/FirstRunSetup", () => ({ FirstRunSetup: ({ speech }: { speech: SpeechSetupState }) => {
+  view.speech = speech; return <div>{speech.modelId}: {speech.phase}</div>;
 } }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...await original<typeof import("@tauri-apps/api/core")>(),
@@ -131,7 +131,7 @@ describe("window startup ownership", () => {
         renderToStaticMarkup(<App />);
         expect(view.speech?.phase).toBe("ready");
         expect(view.speech?.error).toBeNull();
-        expect(native.detectProviders).toHaveBeenCalledOnce();
+        expect(native.detectProviders).not.toHaveBeenCalled();
         expect(native.persistSettings).toHaveBeenCalledWith(expect.objectContaining({
           onboardingCompleted: true,
           speechModelSetupAttempted: true,
@@ -156,13 +156,13 @@ describe("window startup ownership", () => {
         expect(Onboarding).toHaveBeenCalled();
       });
       const setup = vi.mocked(Onboarding).mock.lastCall![0];
-      await setup.onChooseProviders("apple", "disabled");
-      await setup.onChooseProviders("groq", "disabled");
+      await setup.onChooseProviders("apple");
+      await setup.onChooseProviders("groq");
       expect(native.persistSettings).toHaveBeenLastCalledWith(expect.objectContaining({
         transcriptionProvider: "groq", language: "en",
       }));
-      await setup.onChooseProviders("apple", "disabled");
-      await setup.onFinish(false);
+      await setup.onChooseProviders("apple");
+      await setup.onFinish();
       expect(native.persistSettings).toHaveBeenLastCalledWith(expect.objectContaining({
         transcriptionProvider: "apple", language: "auto", onboardingCompleted: true,
       }));
@@ -253,7 +253,6 @@ describe("window startup ownership", () => {
       hooks.cursor = 0;
       renderToStaticMarkup(<App />);
       expect(view.update).not.toBeNull();
-      expect(view.showScribeSetup).toBe(false);
       view.update!("transcriptionProvider", "local");
       hooks.cursor = 0;
       renderToStaticMarkup(<App />);

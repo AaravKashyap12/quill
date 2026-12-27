@@ -7,7 +7,7 @@ export function AboutView() {
     <div className="view-stack about-view">
       <header className="view-heading">
         <h1>About Quill</h1>
-        <p>A local writing instrument built around two global shortcuts.</p>
+        <p>One shortcut for dictation in your apps.</p>
       </header>
 
       <section className="about-intro">
@@ -15,7 +15,7 @@ export function AboutView() {
         <div>
           <h2>Quill {desktopPackage.version}</h2>
           <p>
-            Dictation types what you say. Scribe refines it for your approval.
+            Speak naturally. Quill cleans up hesitations and inserts your words when you stop.
             Speech and writing models run locally, without an account.
           </p>
         </div>

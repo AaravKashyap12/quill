@@ -314,34 +314,16 @@ async fn run(
         // capture is on we drop the poll result but leave the key runtime in
         // sync, so releasing the keys does not leave a stuck state.
         let capturing = hotkey_capture.load(Ordering::Relaxed);
-        let (dictation_active, scribe_active) = if capturing {
-            for (dictation_state, scribe_state) in state_changes {
-                let _ = dictation_key.update(dictation_state, &settings.dictation_hotkey);
-                let _ = scribe_key.update(scribe_state, &settings.scribe_hotkey);
-            }
+        // Old settings may still contain a secondary chord. It cannot start,
+        // stop or steal a locked recording. Only the primary key owns a session.
+        let mut pressed = dictation_key.active(&settings.dictation_hotkey);
+        for (primary, _) in state_changes {
+            pressed = dictation_key.update(primary, &settings.dictation_hotkey);
+        }
+        if capturing {
             dictation_key.unlock();
-            scribe_key.unlock();
-            (false, false)
-        } else {
-            let mut dictation_active = dictation_key.active(&settings.dictation_hotkey);
-            let mut scribe_active = scribe_key.active(&settings.scribe_hotkey);
-            for (dictation_state, scribe_state) in state_changes {
-                (dictation_active, scribe_active) = update_key_pair(
-                    &mut dictation_key,
-                    &mut scribe_key,
-                    (dictation_state, scribe_state),
-                    (&settings.dictation_hotkey, &settings.scribe_hotkey),
-                );
-            }
-            (dictation_active, scribe_active)
-        };
-        let desired_mode = if scribe_active {
-            Some(Mode::Scribe)
-        } else if dictation_active {
-            Some(Mode::Dictation)
-        } else {
-            None
-        };
+        }
+        let desired_mode = (pressed && !capturing).then_some(Mode::Dictation);
         let current_mode = active.as_ref().map(|session| session.mode);
 
         if desired_mode != current_mode {
@@ -382,12 +364,42 @@ async fn run(
 
         if let Some(session) = active.as_mut() {
             session.flush_pending_if_target_is_foreground(&app)?;
+            session.poll_preview(&app).await;
             if session.last_pass.elapsed() >= Duration::from_millis(PASS_INTERVAL_MS) {
-                let snapshot = session.audio.snapshot()?;
-                if snapshot.duration_ms >= MIN_AUDIO_MS
-                    && snapshot.duration_ms >= session.last_audio_ms + PASS_INTERVAL_MS / 2
-                {
-                    session.process_pass(&runtime, &app, snapshot).await?;
+                session.last_pass = Instant::now();
+                if let TranscriptionRuntime::Fluid(engine) = &runtime {
+                    if session.settings.live_preview && session.preview.is_none() {
+                        let tail = session.audio.preview()?;
+                        if tail.duration_ms >= 550 && audio_peak(&tail) >= 0.002 {
+                            let engine = engine.clone();
+                            session.preview = Some(tokio::spawn(async move {
+                                tokio::time::timeout(
+                                    Duration::from_secs(3),
+                                    engine.transcribe(&tail.samples),
+                                )
+                                .await
+                                .ok()?
+                                .ok()
+                            }));
+                        }
+                    }
+                }
+                // No cloud or Apple requests while listening. Only take a full
+                // snapshot when Whisper or the recovery writer needs one.
+                let checkpoint = session.settings.keep_recovery_audio
+                    && session
+                        .last_audio_checkpoint
+                        .map(|last| {
+                            last.elapsed() >= Duration::from_millis(AUDIO_CHECKPOINT_INTERVAL_MS)
+                        })
+                        .unwrap_or(true);
+                if runtime.supports_rolling() || checkpoint {
+                    let snapshot = session.audio.snapshot()?;
+                    if snapshot.duration_ms >= MIN_AUDIO_MS
+                        && snapshot.duration_ms >= session.last_audio_ms + PASS_INTERVAL_MS / 2
+                    {
+                        session.process_pass(&runtime, &app, snapshot).await?;
+                    }
                 }
             }
         }
@@ -420,24 +432,6 @@ fn attempt_session_start<T>(
     }
 }
 
-fn update_key_pair(
-    dictation: &mut KeyRuntime,
-    scribe: &mut KeyRuntime,
-    states: (hotkeys::HotkeyState, hotkeys::HotkeyState),
-    configs: (&HotkeyConfig, &HotkeyConfig),
-) -> (bool, bool) {
-    let mut d = dictation.update(states.0, configs.0);
-    let mut s = scribe.update(states.1, configs.1);
-    if dictation.just_pressed && d {
-        scribe.unlock();
-        s = false;
-    } else if scribe.just_pressed && s {
-        dictation.unlock();
-        d = false;
-    }
-    (d, s)
-}
-
 #[cfg(target_os = "macos")]
 fn cancel_sampled_session<T>(
     cancelled: (bool, bool),
@@ -468,7 +462,6 @@ fn cancel_sampled_session<T>(
 struct KeyRuntime {
     was_down: bool,
     locked: bool,
-    just_pressed: bool,
     failed_hold: bool,
 }
 
@@ -479,11 +472,9 @@ impl KeyRuntime {
         let presses = state.press_count(self.was_down);
         self.was_down = state.down;
         if self.failed_hold && state.down && presses == 0 {
-            self.just_pressed = false;
             return false;
         }
         self.failed_hold = false;
-        self.just_pressed = presses > 0;
         match config.behavior {
             HotkeyBehavior::Hold => state.down,
             HotkeyBehavior::TapToLock => {
@@ -512,7 +503,6 @@ impl KeyRuntime {
     fn reject_start(&mut self) {
         self.unlock();
         self.failed_hold = self.was_down;
-        self.just_pressed = false;
     }
 }
 
@@ -526,11 +516,12 @@ struct ActiveSession {
     audio: AudioCapture,
     started: Instant,
     last_pass: Instant,
+    preview: Option<tokio::task::JoinHandle<Option<AsrPass>>>,
     meter_running: Arc<AtomicBool>,
     last_audio_ms: u64,
-    last_hypothesis: Vec<TimedWord>,
     transcript: String,
     pending_insertion: String,
+    original: Option<String>,
     pending_notice_sent: bool,
     insertion_retry: InsertionRetry,
     review_opened: bool,
@@ -618,6 +609,7 @@ impl ActiveSession {
             device = %audio.device_name,
             "session started"
         );
+        crate::undo::clear(app);
         show_overlay(app, mode, true);
         emit_voice_pill(app, "recording", Some(mode), None, None);
         emit_status(
@@ -641,16 +633,49 @@ impl ActiveSession {
             audio,
             started: Instant::now(),
             last_pass: Instant::now(),
+            preview: None,
             meter_running,
             last_audio_ms: 0,
-            last_hypothesis: Vec::new(),
             transcript: String::new(),
             pending_insertion: String::new(),
+            original: None,
             pending_notice_sent: false,
             insertion_retry: InsertionRetry::default(),
             review_opened: false,
             last_audio_checkpoint: None,
         })
+    }
+
+    fn stop_preview(&mut self) {
+        if let Some(job) = self.preview.take() {
+            // The helper process uses kill_on_drop. Nothing from an abandoned
+            // task can emit an event or take part in the final insertion.
+            job.abort();
+        }
+    }
+
+    async fn poll_preview(&mut self, app: &AppHandle) {
+        if self.preview.as_ref().is_some_and(|task| task.is_finished()) {
+            if let Some(job) = self.preview.take() {
+                if let Ok(Some(pass)) = job.await {
+                    self.show_preview(app, &dictation_source(&pass));
+                }
+            }
+        }
+    }
+
+    fn show_preview(&self, app: &AppHandle, raw: &str) {
+        if self.settings.live_preview && !raw.trim().is_empty() {
+            let (text, _) = dictation_wording(raw, &self.settings);
+            let start = text.char_indices().rev().nth(159).map_or(0, |(i, _)| i);
+            emit_voice_pill(
+                app,
+                "recording",
+                Some(self.mode),
+                None,
+                Some(&text[start..]),
+            );
+        }
     }
 
     async fn process_pass(
@@ -712,9 +737,7 @@ impl ActiveSession {
         let pass = runtime
             .transcribe(&self.settings, &snapshot.samples, mode_name(self.mode))
             .await?;
-        // Expand literal dictionary entries before Dictation and Scribe
-        // diverge. Rebuild timed words so final insertion and Scribe cleanup
-        // both consume the expanded form instead of the spoken trigger.
+        self.show_preview(app, &dictation_source(&pass));
         let pass = apply_dictionary_to_pass(pass, &self.settings.dictionary);
         metrics::record(
             "warmTranscription",
@@ -723,16 +746,7 @@ impl ActiveSession {
             None,
         )?;
         self.transcript = pass.text.clone();
-        self.last_hypothesis = pass.words.clone();
-        match self.mode {
-            // Dictation keeps the rolling transcript warm for recovery and
-            // final accuracy, but never changes the target editor mid-speech.
-            Mode::Dictation => {}
-            // Scribe must see the complete correction before it can safely
-            // inject anything. Incremental per-chunk cleanup previously typed
-            // the abandoned wording before "no/sorry" arrived.
-            Mode::Scribe => {}
-        }
+        // Keep the rolling transcript for recovery. Only the final pass can insert.
         // Transcript is always checkpointed — the small, safer artefact,
         // written on-thread since serialising a few KB is cheap. Audio is
         // opt-in AND throttled AND off-threaded: writing the whole cumulative
@@ -773,6 +787,7 @@ impl ActiveSession {
     }
 
     async fn finish(&mut self, runtime: &TranscriptionRuntime, app: &AppHandle) -> Result<()> {
+        self.stop_preview();
         let released_at = Instant::now();
         // Keep the same native surface mounted while speech becomes text. The
         // frontend collapses the live waveform, shows the relevant processing
@@ -874,7 +889,15 @@ impl ActiveSession {
                     return Err(error);
                 }
             };
-            let pass = apply_dictionary_to_pass(pass, &self.settings.dictionary);
+            let mut pass = pass;
+            if self.mode == Mode::Dictation {
+                let (result, original) =
+                    dictation_wording(&dictation_source(&pass), &self.settings);
+                self.original = original;
+                pass.text = result;
+            } else {
+                pass = apply_dictionary_to_pass(pass, &self.settings.dictionary);
+            }
             metrics::record(
                 "warmTranscription",
                 pass.latency_ms,
@@ -882,7 +905,6 @@ impl ActiveSession {
                 Some("final pass"),
             )?;
             self.transcript = pass.text.clone();
-            self.last_hypothesis = pass.words.clone();
             if let Some(provider) = runtime.cloud_provider_id() {
                 record_cloud_session_stage(
                     "releaseToTranscriptMs",
@@ -976,8 +998,9 @@ impl ActiveSession {
     }
 
     fn commit_dictation(&mut self, pass: AsrPass, final_pass: bool, app: &AppHandle) -> Result<()> {
-        let committed = dictation_words_to_insert(pass.words, final_pass);
-        self.inject_words(&committed, "dictationFinalCommit", app)
+        let text = dictation_text_to_insert(&pass.text, final_pass);
+        let end = pass.words.last().map_or(0, |word| word.end_ms);
+        self.inject_text(text, end, "dictationFinalCommit", app)
     }
 
     async fn commit_scribe(
@@ -1101,15 +1124,6 @@ impl ActiveSession {
         Ok(())
     }
 
-    fn inject_words(&mut self, words: &[TimedWord], metric: &str, app: &AppHandle) -> Result<()> {
-        if words.is_empty() {
-            return Ok(());
-        }
-        let text = render_words(words);
-        let last_word_end = words.last().map(|word| word.end_ms).unwrap_or(0);
-        self.inject_text(&text, last_word_end, metric, app)
-    }
-
     fn inject_text(
         &mut self,
         text: &str,
@@ -1125,9 +1139,16 @@ impl ActiveSession {
         insertion.push(' ');
         let mut batch = std::mem::take(&mut self.pending_insertion);
         batch.push_str(&insertion);
-        let outcome = injection::inject_text_to_target(&self.target, &batch);
+        let outcome = if self.settings.dictation_hotkey.behavior == HotkeyBehavior::TapToLock
+            && !injection::target_is_foreground(&self.target)
+        {
+            Ok(injection::TargetInjection::Queued)
+        } else {
+            injection::inject_text_to_target(&self.target, &batch)
+        };
         match outcome {
             Ok(injection::TargetInjection::Inserted) => {
+                crate::undo::remember(app, &self.target, &batch, self.original.take());
                 self.pending_notice_sent = false;
                 self.insertion_retry = InsertionRetry::default();
             }
@@ -1199,6 +1220,7 @@ impl ActiveSession {
         let batch = std::mem::take(&mut self.pending_insertion);
         match injection::inject_text_to_target(&self.target, &batch) {
             Ok(injection::TargetInjection::Inserted) => {
+                crate::undo::remember(app, &self.target, &batch, self.original.take());
                 self.pending_notice_sent = false;
                 self.insertion_retry = InsertionRetry::default();
                 tracing::info!("queued text inserted after the original editor regained focus");
@@ -1242,6 +1264,7 @@ impl ActiveSession {
         Some(DeferredInsertion {
             target: self.target.clone(),
             text: std::mem::take(&mut self.pending_insertion),
+            original: self.original.take(),
             unavailable_notice_sent: false,
             retry: std::mem::take(&mut self.insertion_retry),
         })
@@ -1250,6 +1273,7 @@ impl ActiveSession {
 
 impl Drop for ActiveSession {
     fn drop(&mut self) {
+        self.stop_preview();
         self.meter_running.store(false, Ordering::Release);
     }
 }
@@ -1263,6 +1287,7 @@ fn resolve_scribe_register(detected: Register, default_register: Register) -> Re
 }
 
 struct DeferredInsertion {
+    original: Option<String>,
     target: injection::InsertionTarget,
     text: String,
     unavailable_notice_sent: bool,
@@ -1322,6 +1347,12 @@ fn flush_deferred_insertions(
 
         match injection::inject_text_to_target(&deferred.target, &deferred.text) {
             Ok(injection::TargetInjection::Inserted) => {
+                crate::undo::remember(
+                    app,
+                    &deferred.target,
+                    &deferred.text,
+                    deferred.original.take(),
+                );
                 tracing::info!("queued text inserted after the original editor regained focus");
                 metrics::record(
                     "deferredTargetFlush",
@@ -1364,11 +1395,34 @@ fn flush_deferred_insertions(
     Ok(())
 }
 
-fn dictation_words_to_insert(words: Vec<TimedWord>, final_pass: bool) -> Vec<TimedWord> {
-    if final_pass {
-        words
+// Whisper filters control tokens and prompt echoes from the timed words.
+// Providers with synthetic timings already supply a formatted transcript.
+fn dictation_source(pass: &AsrPass) -> std::borrow::Cow<'_, str> {
+    if pass.timings_synthetic {
+        std::borrow::Cow::Borrowed(&pass.text)
     } else {
-        Vec::new()
+        std::borrow::Cow::Owned(render_words(&pass.words))
+    }
+}
+
+// Literal dictionary entries (including addresses and multi-line snippets)
+// take precedence over automatic edits. Never rewrite a configured expansion.
+fn dictation_wording(raw: &str, settings: &AppSettings) -> (String, Option<String>) {
+    let raw = raw.trim();
+    let expanded = dictionary::apply(raw, &settings.dictionary);
+    if !settings.smart_dictation || expanded != raw {
+        return (expanded, None);
+    }
+    let polished = crate::dictation::polish(raw, &settings.language);
+    let original = (polished != raw).then_some(expanded);
+    (polished, original)
+}
+
+fn dictation_text_to_insert(text: &str, final_pass: bool) -> &str {
+    if final_pass {
+        text
+    } else {
+        ""
     }
 }
 
@@ -1589,6 +1643,26 @@ fn show_overlay(app: &AppHandle, mode: Mode, visible: bool) {
     }
 }
 
+pub(crate) fn undo_notice(app: &AppHandle, message: &str, success: bool) {
+    if app
+        .state::<Arc<SessionControl>>()
+        .state
+        .lock()
+        .map(|s| s.session_active)
+        .unwrap_or(true)
+    {
+        return;
+    }
+    show_overlay(app, Mode::Dictation, true);
+    emit_voice_pill(
+        app,
+        if success { "complete" } else { "error" },
+        Some(Mode::Dictation),
+        Some(message),
+        Some(message),
+    );
+}
+
 fn hide_overlay(app: &AppHandle) {
     for label in ["overlay", "scribe-overlay"] {
         if let Some(overlay) = app.get_webview_window(label) {
@@ -1687,7 +1761,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn delayed_cross_mode_taps_match_immediate_consumption() {
+    fn delayed_taps_ignore_the_retired_shortcut() {
         let mut d = AppSettings::default().dictation_hotkey;
         let mut s = AppSettings::default().scribe_hotkey;
         d.behavior = HotkeyBehavior::TapToLock;
@@ -1722,13 +1796,18 @@ mod tests {
                             immediate.update(keys, time);
                             delayed.update(keys, time);
                             for pair in immediate.drain_pairs() {
-                                update_key_pair(&mut expected.0, &mut expected.1, pair, (&d, &s));
+                                expected.0.update(pair.0, &d);
                             }
                         }
                     }
                     for pair in delayed.drain_pairs() {
-                        update_key_pair(&mut actual.0, &mut actual.1, pair, (&d, &s));
+                        actual.0.update(pair.0, &d);
                     }
+                    assert_eq!(
+                        actual.0.locked,
+                        (initial & 1 != 0)
+                            ^ !(length as u32 - (sequence as u32).count_ones()).is_multiple_of(2)
+                    );
                     assert_eq!(
                         (actual.0.locked, actual.1.locked),
                         (expected.0.locked, expected.1.locked),
@@ -1756,7 +1835,7 @@ mod tests {
                 sampler.sample_physical(flags, &other, 16);
                 for pair in sampler.drain_pairs() {
                     assert_eq!(runtime.update(pair.0, &d), locked);
-                    assert!(!runtime.just_pressed);
+                    assert_eq!(pair.0.press_count(false), 0);
                 }
             }
         }
@@ -1783,7 +1862,8 @@ mod tests {
             );
             sampler.update(&[], 16);
             for pair in sampler.drain_pairs() {
-                update_key_pair(&mut dk, &mut sk, pair, (&d, &s));
+                dk.update(pair.0, &d);
+                sk.update(pair.1, &s);
             }
             assert_eq!(
                 (dk.locked, sk.locked),
@@ -1984,11 +2064,34 @@ mod tests {
 
     #[test]
     fn dictation_inserts_only_the_final_pass() {
-        assert!(dictation_words_to_insert(words("one two"), false).is_empty());
+        assert_eq!(dictation_text_to_insert("one two", false), "");
+        assert_eq!(dictation_text_to_insert("one\ntwo", true), "one\ntwo");
+    }
+
+    #[test]
+    fn previews_and_final_text_respect_filtered_whisper_tokens() {
+        let mut pass = AsrPass {
+            text: "[BLANK_AUDIO]".into(),
+            words: vec![],
+            latency_ms: 0,
+            timings_synthetic: false,
+        };
+        assert_eq!(dictation_source(&pass), "");
+        pass.text = "First line\nSecond line".into();
+        pass.timings_synthetic = true;
+        assert_eq!(dictation_source(&pass), pass.text);
+    }
+
+    #[test]
+    fn cleanup_preserves_exact_original_and_respects_opt_out() {
+        let mut settings = AppSettings::default();
+        let raw = "um send it Tuesday, no, Thursday";
         assert_eq!(
-            render_words(&dictation_words_to_insert(words("one two"), true)),
-            "one two"
+            dictation_wording(raw, &settings),
+            ("Send it Thursday.".into(), Some(raw.into()))
         );
+        settings.smart_dictation = false;
+        assert_eq!(dictation_wording(raw, &settings), (raw.into(), None));
     }
 
     fn words(text: &str) -> Vec<TimedWord> {
@@ -2028,6 +2131,14 @@ mod tests {
             kind: DictionaryKind::Snippet,
         }];
 
+        let settings = AppSettings {
+            dictionary: entries.to_vec(),
+            ..Default::default()
+        };
+        assert_eq!(
+            dictation_wording(&pass.text, &settings),
+            ("send the invoice to aarav@example.com".into(), None)
+        );
         let replaced = apply_dictionary_to_pass(pass, &entries);
 
         assert_eq!(
@@ -2167,10 +2278,12 @@ mod tests {
                 sampler.update(&[], 24 + tap * 16);
             }
             let expected_locked = taps % 2 == 0;
-            assert_eq!(runtime.update(sampler.drain().0, &config), expected_locked);
-            assert!(runtime.just_pressed);
-            assert_eq!(runtime.update(sampler.drain().0, &config), expected_locked);
-            assert!(!runtime.just_pressed);
+            let samples = sampler.drain().0;
+            assert!(samples.press_count(true) > 0);
+            assert_eq!(runtime.update(samples, &config), expected_locked);
+            let drained = sampler.drain().0;
+            assert_eq!(drained.press_count(true), 0);
+            assert_eq!(runtime.update(drained, &config), expected_locked);
         }
     }
 }

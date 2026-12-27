@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  cleanupProviderForSetup,
   describeSetupPath,
   recommendSpeechModel,
 } from "./onboarding";
@@ -56,28 +55,12 @@ describe("first-run speech model recommendation", () => {
   });
 });
 
-describe("first-run provider choices", () => {
-  it("maps setup choices to persisted cleanup providers", () => {
-    expect(cleanupProviderForSetup("disabled")).toBe("disabled");
-    expect(cleanupProviderForSetup("local")).toBe("local");
-    expect(cleanupProviderForSetup("gemini")).toBe("gemini");
-  });
-
-  it("describes local and cloud data paths without implying hidden uploads", () => {
-    expect(describeSetupPath("local", "local")).toEqual({
-      audio: "Processed on this device",
-      transcript: "Refined on this device",
-    });
-    expect(describeSetupPath("groq", "gemini")).toEqual({
-      audio: "Sent to Groq after you finish",
-      transcript: "Sent to Gemini for Scribe",
-    });
-    expect(describeSetupPath("groq", "disabled").transcript).toBe(
-      "No Scribe cleanup",
-    );
-    expect(describeSetupPath("gemini", "gemini")).toEqual({
-      audio: "Sent to Gemini after you finish",
-      transcript: "Sent to Gemini for Scribe",
-    });
+describe("first-run data paths", () => {
+  it.each(["local", "apple", "groq", "gemini"] as const)("keeps %s cleanup local", (provider) => {
+    const path = describeSetupPath(provider, true);
+    expect(path.transcript).toBe("Cleaned on this device");
+    expect(describeSetupPath(provider, false).transcript).toBe("Inserted as transcribed");
+    expect(path.audio).toBe(provider === "gemini" ? "Sent to Gemini after you finish" :
+      provider === "groq" ? "Sent to Groq after you finish" : "Processed on this device");
   });
 });

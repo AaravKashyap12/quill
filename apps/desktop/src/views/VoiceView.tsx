@@ -3,18 +3,15 @@ import {
   Check,
   Download,
   ExternalLink,
-  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
-import { LocalScribeModel } from "../components/LocalScribeModel";
 import { LanguageCombobox } from "../components/LanguageCombobox";
 import { detectPlatform } from "../platform";
 import { speechSelectionLabel } from "../speechSetup";
-import { ProviderBadge } from "../components/ProviderBadge";
 import { SettingRow } from "../components/SettingRow";
-import { Switch } from "../components/Switch";
+import { PreviousModel } from "../components/PreviousModel";
 import {
   allLanguages,
   broadLanguages,
@@ -25,14 +22,10 @@ import type {
   AppSettings,
   CloudProvider,
   ProviderKeyStatus,
-  ProviderStatus,
-  StyleProfile,
-  TargetApp,
 } from "../types";
 import type { CudaRuntimeStatus } from "../types";
 import {
   cancelCudaRuntimeDownload,
-  cancelOllamaPull,
   cancelWhisperDownload,
   deleteCudaRuntime,
   deleteWhisperModel,
@@ -43,7 +36,6 @@ import {
   listAudioInputDevices,
   listInstalledWhisperModels,
   openExternal,
-  pullOllamaModel,
   setProviderKey,
   testProviderConnection,
 } from "../tauri";
@@ -292,60 +284,6 @@ const backendOptions: BackendOption[] = [
   },
 ];
 
-export interface CleanupTier {
-  id: string;
-  name: string;
-  tier: "Fast" | "Quality";
-  fileSize: string;
-  minimum: string;
-  resources: string;
-  quality: string;
-}
-
-/** The two Scribe models Quill has evaluated. Neither is selected implicitly:
- * installing weights and choosing the active model remain separate actions. */
-export const cleanupTiers: readonly CleanupTier[] = [
-  {
-    id: "hf.co/solaarphunk/turbospeak-correction-model:qwen3-1.7b-correction-v5-q4_k_m",
-    name: "TurboSpeak 1.7B",
-    tier: "Fast",
-    fileSize: "~1.1 GB",
-    minimum: "8 GB system RAM",
-    resources: "2 GB free RAM · 1.1 GB disk · CPU supported",
-    quality: "Fastest option. Good cleanup; less reliable on complex corrections.",
-  },
-  {
-    id: "qwen2.5:7b",
-    name: "Qwen 2.5 7B",
-    tier: "Quality",
-    fileSize: "~4.7 GB",
-    minimum: "16 GB system RAM",
-    resources: "8 GB free RAM · 4.7 GB disk · GPU optional",
-    quality: "More reliable corrections and register-aware rewriting; slower on CPU.",
-  },
-];
-
-export function cleanupModelLabel(id: string): string {
-  return cleanupTiers.find((tier) => tier.id === id)?.name ?? id;
-}
-
-const providerInstallers = [
-  {
-    id: "ollama",
-    title: "Ollama",
-    detail: "Simplest local LLM manager. Pull a model, Quill auto-detects.",
-    requires: "8 GB RAM",
-    url: "https://ollama.com/download",
-  },
-  {
-    id: "lmstudio",
-    title: "LM Studio",
-    detail: "Desktop UI for open models. Enable Local Server to connect.",
-    requires: "8 GB RAM",
-    url: "https://lmstudio.ai",
-  },
-];
-
 function formatBytes(bytes: number): string {
   if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
   if (bytes >= 1_000_000) return `${Math.round(bytes / 1_000_000)} MB`;
@@ -362,59 +300,6 @@ type CloudFeedback = {
   message: string;
 };
 
-const styleTargets: ReadonlyArray<{ value: TargetApp; label: string }> = [
-  { value: "gmail", label: "Gmail" },
-  { value: "outlook", label: "Outlook" },
-  { value: "slack", label: "Slack" },
-  { value: "teams", label: "Microsoft Teams" },
-  { value: "discord", label: "Discord" },
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "chatgpt", label: "ChatGPT" },
-  { value: "claude", label: "Claude" },
-  { value: "gemini", label: "Gemini" },
-  { value: "copilot", label: "Microsoft Copilot" },
-  { value: "perplexity", label: "Perplexity" },
-  { value: "notion", label: "Notion" },
-  { value: "obsidian", label: "Obsidian" },
-  { value: "word", label: "Microsoft Word" },
-  { value: "notepad", label: "Notepad" },
-  { value: "code", label: "Visual Studio Code" },
-  { value: "cursor", label: "Cursor" },
-  { value: "terminal", label: "Terminal" },
-  { value: "generic", label: "Other apps" },
-];
-
-const toneOptions: ReadonlyArray<{
-  value: StyleProfile["tone"];
-  label: string;
-}> = [
-  { value: "adaptive", label: "Adaptive" },
-  { value: "direct", label: "Direct" },
-  { value: "casual", label: "Casual" },
-  { value: "formal", label: "Formal" },
-];
-
-export function emptyStyleProfile(targetApp: TargetApp): StyleProfile {
-  return {
-    targetApp,
-    tone: "adaptive",
-    length: "balanced",
-    greeting: "auto",
-    signOff: "auto",
-    contractions: "auto",
-    structure: "auto",
-    learnedSamples: 0,
-    totalWords: 0,
-    greetingSamples: 0,
-    signOffSamples: 0,
-    contractionSamples: 0,
-    bulletSamples: 0,
-    paragraphSamples: 0,
-    formalSamples: 0,
-    casualSamples: 0,
-  };
-}
-
 interface VoiceViewProps {
   fluidSupported?: boolean;
   appleAvailable?: boolean;
@@ -422,9 +307,7 @@ interface VoiceViewProps {
   savedSettings: AppSettings;
   onSelectFluid: () => void;
   update: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
-  providers: ProviderStatus[];
   cloudStatuses: ProviderKeyStatus[];
-  onDetectProviders: () => Promise<void>;
   onCloudStatusChange: (tested?: ProviderKeyStatus) => Promise<void>;
 }
 
@@ -435,47 +318,19 @@ export function VoiceView({
   savedSettings,
   onSelectFluid,
   update,
-  providers,
   cloudStatuses,
-  onDetectProviders,
   onCloudStatusChange,
 }: VoiceViewProps) {
-  const [checking, setChecking] = useState(false);
   const [inputDevices, setInputDevices] = useState<string[]>([]);
   const [installedModels, setInstalledModels] = useState<string[]>([]);
   const [modelsScanned, setModelsScanned] = useState(false);
   const [cudaRuntime, setCudaRuntime] = useState<CudaRuntimeStatus | null>(null);
   const [downloads, setDownloads] = useState<Record<string, DownloadProgress>>({});
   const [downloadErrors, setDownloadErrors] = useState<Record<string, string>>({});
-  const [ollamaPulls, setOllamaPulls] = useState<
-    Record<string, { status: string; bytesDownloaded: number; bytesTotal: number }>
-  >({});
-  const [ollamaErrors, setOllamaErrors] = useState<Record<string, string>>({});
   const [cloudKeys, setCloudKeys] = useState<Record<CloudProvider, string>>({ groq: "", gemini: "" });
   const [cloudBusy, setCloudBusy] = useState<CloudProvider | null>(null);
   const [cloudFeedback, setCloudFeedback] = useState<Partial<Record<CloudProvider, CloudFeedback>>>({});
-  const [styleTarget, setStyleTarget] = useState<TargetApp>(
-    settings.styleProfiles[0]?.targetApp ?? "generic",
-  );
   const platform = useMemo(detectPlatform, []);
-  const availableProvider = providers.find((provider) => provider.kind !== "local" && provider.available);
-  const selectedStyleProfile = settings.styleProfiles.find(
-    (profile) => profile.targetApp === styleTarget,
-  ) ?? emptyStyleProfile(styleTarget);
-
-  function updateStyleProfile<K extends keyof StyleProfile>(key: K, value: StyleProfile[K]) {
-    const next = { ...selectedStyleProfile, [key]: value };
-    const existing = settings.styleProfiles.findIndex((profile) => profile.targetApp === styleTarget);
-    const profiles = [...settings.styleProfiles];
-    if (existing >= 0) profiles[existing] = next;
-    else profiles.push(next);
-    update("styleProfiles", profiles);
-  }
-
-  function resetStyleProfile() {
-    update("styleProfiles", settings.styleProfiles.filter((profile) => profile.targetApp !== styleTarget));
-  }
-
   const refreshInstalled = useCallback(() => {
     void listInstalledWhisperModels().then((models) => {
       setInstalledModels(models);
@@ -558,76 +413,6 @@ export function VoiceView({
       void unlistenComplete.then((dispose) => dispose());
     };
   }, [refreshCudaRuntime, refreshInstalled]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    const unlistenProgress = listen<{
-      name: string;
-      status: string;
-      bytesDownloaded: number;
-      bytesTotal: number;
-    }>("ollama-pull://progress", (event) => {
-      const { name, status, bytesDownloaded, bytesTotal } = event.payload;
-      setOllamaPulls((current) => ({
-        ...current,
-        [name]: { status, bytesDownloaded, bytesTotal },
-      }));
-    });
-    const unlistenComplete = listen<{ name: string; ok: boolean; error: string | null }>(
-      "ollama-pull://complete",
-      (event) => {
-        const { name, ok, error } = event.payload;
-        setOllamaPulls((current) => {
-          const next = { ...current };
-          delete next[name];
-          return next;
-        });
-        if (ok) {
-          setOllamaErrors((current) => {
-            const next = { ...current };
-            delete next[name];
-            return next;
-          });
-          void onDetectProviders();
-        } else if (error) {
-          setOllamaErrors((current) => ({ ...current, [name]: error }));
-        }
-      },
-    );
-    return () => {
-      void unlistenProgress.then((dispose) => dispose());
-      void unlistenComplete.then((dispose) => dispose());
-    };
-  }, [onDetectProviders]);
-
-  async function startOllamaPull(name: string) {
-    setOllamaErrors((current) => {
-      const next = { ...current };
-      delete next[name];
-      return next;
-    });
-    setOllamaPulls((current) => ({
-      ...current,
-      [name]: { status: "starting", bytesDownloaded: 0, bytesTotal: 0 },
-    }));
-    try {
-      await pullOllamaModel(name);
-    } catch (error) {
-      setOllamaPulls((current) => {
-        const next = { ...current };
-        delete next[name];
-        return next;
-      });
-      setOllamaErrors((current) => ({
-        ...current,
-        [name]: error instanceof Error ? error.message : String(error),
-      }));
-    }
-  }
-
-  async function cancelPull(name: string) {
-    await cancelOllamaPull(name);
-  }
 
   async function startDownload(id: string) {
     setDownloadErrors((current) => {
@@ -727,12 +512,6 @@ export function VoiceView({
     if (preferred.id !== settings.whisperModel) {
       update("whisperModel", preferred.id);
     }
-  }
-
-  async function detect() {
-    setChecking(true);
-    await onDetectProviders();
-    setChecking(false);
   }
 
   async function saveCloudKey(provider: CloudProvider) {
@@ -927,13 +706,7 @@ export function VoiceView({
           <div>
             <dt>Transcript</dt>
             <dd>
-              {savedSettings.cleanupProvider === "gemini"
-                ? "Sent to Gemini for Scribe"
-                : savedSettings.cleanupProvider === "disabled"
-                  ? "No Scribe cleanup"
-                  : availableProvider
-                    ? "Refined on this device"
-                    : "Local Scribe not configured"}
+              {savedSettings.smartDictation ? "Cleaned on this device" : "Inserted as transcribed"}
             </dd>
           </div>
         </dl>
@@ -1294,409 +1067,7 @@ export function VoiceView({
           </SettingRow>
         </div>
       </section>
-
-      <section aria-labelledby="scribe-title">
-        <div className="section-heading">
-          <h2 id="scribe-title">Scribe cleanup</h2>
-          <ProviderBadge
-            state={
-              settings.cleanupProvider === "local"
-                ? providers.some((p) => p.kind === "local" && p.available) ? "available" : "unavailable"
-                : settings.cleanupProvider === "gemini"
-                ? cloudStatuses.some((status) => status.provider === "gemini" && status.status === "connected")
-                  ? "available"
-                  : cloudStatuses.find((status) => status.provider === "gemini")?.status === "unchecked"
-                    ? "idle"
-                  : "unavailable"
-                : checking ? "checking" : availableProvider ? "available" : "unavailable"
-            }
-            label={
-              settings.cleanupProvider === "local"
-                ? providers.some((p) => p.kind === "local" && p.available) ? "Offline Scribe ready" : "Model download needed"
-                : settings.cleanupProvider === "gemini"
-                ? cloudStatuses.find((status) => status.provider === "gemini")?.status === "connected"
-                  ? "Gemini connected"
-                  : cloudStatuses.find((status) => status.provider === "gemini")?.status === "unchecked"
-                    ? "Gemini access not checked"
-                  : cloudStatuses.find((status) => status.provider === "gemini")?.configured
-                    ? "Gemini needs a connection check"
-                    : "Gemini key needed"
-                : checking
-                ? "Checking local servers"
-                : availableProvider
-                  ? `${availableProvider.kind} connected`
-                  : "No local server found"
-            }
-          />
-        </div>
-
-        <div className="settings-group">
-          <div className="model-setting">
-            <SettingRow
-              label="Provider"
-              description={
-                settings.cleanupProvider === "local"
-                  ? "Download once, then refine drafts offline inside Quill."
-                  : settings.cleanupProvider === "gemini"
-                  ? "Gemini Flash-Lite cleans the transcript in the cloud only after you finish."
-                  : availableProvider
-                  ? "Auto-detect matches whichever local server is running."
-                  : "No local server detected yet. Install one below — Quill will find it automatically."
-              }
-            >
-              <div className="inline-control">
-                <select
-                  value={settings.cleanupProvider}
-                  onChange={(event) =>
-                    update(
-                      "cleanupProvider",
-                      event.target.value as AppSettings["cleanupProvider"],
-                    )
-                  }
-                >
-                  <option value="local">Offline · built into Quill</option>
-                  <option value="auto">Advanced · auto-detect local server</option>
-                  <option value="ollama">Ollama</option>
-                  <option value="openai-compatible">OpenAI-compatible</option>
-                  <option value="gemini">Gemini Cloud · Flash-Lite</option>
-                  <option value="disabled">Disabled</option>
-                </select>
-                {["auto", "ollama", "openai-compatible"].includes(settings.cleanupProvider) ? (
-                <button
-                  className="icon-button"
-                  type="button"
-                  onClick={detect}
-                  aria-label="Detect local servers"
-                  title="Recheck for local servers"
-                >
-                  <RefreshCw size={16} className={checking ? "is-spinning" : ""} />
-                </button>
-                ) : null}
-              </div>
-            </SettingRow>
-            {settings.cleanupProvider === "local" ? <LocalScribeModel onChange={() => void onDetectProviders()} /> : null}
-            {settings.cleanupProvider === "gemini" && settings.transcriptionProvider !== "gemini" ? (
-              <SettingRow
-                label="Gemini connection"
-                description="Only transcript text is sent to Google after you finish. Audio is not sent to Gemini for this cleanup step."
-              >
-                {cloudKeyControl("gemini")}
-              </SettingRow>
-            ) : null}
-            {settings.cleanupProvider !== "local" && settings.cleanupProvider !== "gemini" && settings.cleanupProvider !== "disabled" ? (
-            <details className="model-guide" open={!availableProvider}>
-              <summary>Compare and install local servers</summary>
-              <div className="model-guide-scroll">
-                <table>
-                  <colgroup>
-                    <col className="col-model" />
-                    <col className="col-memory" />
-                    <col className="col-fit" />
-                    <col className="col-action" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th>Server</th>
-                      <th>What it is</th>
-                      <th>Requires</th>
-                      <th className="model-guide__action-head">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {providerInstallers.map((installer) => (
-                      <tr key={installer.id}>
-                        <th scope="row">{installer.title}</th>
-                        <td>{installer.detail}</td>
-                        <td>
-                          <strong>{installer.requires}</strong>
-                          <span>GPU optional</span>
-                        </td>
-                        <td className="model-guide__action">
-                          <button
-                            type="button"
-                            className="row-download-button"
-                            onClick={() => void openExternal(installer.url)}
-                          >
-                            <Download size={12} strokeWidth={2} />
-                            Get
-                            <ExternalLink size={10} strokeWidth={2} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p>
-                Opens the installer's official download page in your browser. After
-                installing, click the refresh icon on the Provider row and Quill
-                connects.
-              </p>
-            </details>
-            ) : null}
-          </div>
-          {settings.cleanupProvider !== "local" && settings.cleanupProvider !== "gemini" && settings.cleanupProvider !== "disabled" ? (
-          <div className="model-setting">
-            <SettingRow
-              label="Cleanup model"
-              description={
-                availableProvider
-                  ? settings.cleanupModel
-                    ? "Your explicit choice. Quill never switches cleanup models automatically."
-                    : "Required for Scribe. Choose a model after installing it; Quill will not pick one for you."
-                  : "Available once a local server is running."
-              }
-            >
-              <select
-                value={settings.cleanupModel}
-                onChange={(event) => update("cleanupModel", event.target.value)}
-                disabled={!availableProvider}
-              >
-                <option value="" disabled>Choose a cleanup model</option>
-                {providers.filter((p) => p.kind !== "local").flatMap((provider) =>
-                  provider.models.map((model) => (
-                    <option value={model} key={`${provider.kind}-${model}`}>
-                      {cleanupModelLabel(model)}
-                    </option>
-                  )),
-                )}
-              </select>
-            </SettingRow>
-            {(() => {
-              const ollamaProvider = providers.find(
-                (p) => p.kind === "ollama" && p.available,
-              );
-              if (!ollamaProvider) return null;
-              const installedNames = new Set(ollamaProvider.models);
-              const hasAny = cleanupTiers.some((t) => installedNames.has(t.id));
-              return (
-                <details className="model-guide" open={!hasAny}>
-                  <summary>Install a recommended cleanup model</summary>
-                  <div className="model-guide-scroll">
-                    <table>
-                      <colgroup>
-                        <col className="col-model" />
-                        <col className="col-memory" />
-                        <col className="col-fit" />
-                        <col className="col-action" />
-                      </colgroup>
-                      <thead>
-                        <tr>
-                          <th>Tier</th>
-                          <th>Requires</th>
-                          <th>Best for</th>
-                          <th className="model-guide__action-head">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cleanupTiers.map((tier) => {
-                          const installed = installedNames.has(tier.id);
-                          const active = settings.cleanupModel === tier.id;
-                          const progress = ollamaPulls[tier.id];
-                          const error = ollamaErrors[tier.id];
-                          const isPulling = progress !== undefined;
-                          const percent =
-                            progress && progress.bytesTotal > 0
-                              ? Math.min(
-                                  100,
-                                  Math.round(
-                                    (progress.bytesDownloaded / progress.bytesTotal) *
-                                      100,
-                                  ),
-                                )
-                              : 0;
-                          return (
-                            <tr
-                              key={tier.id}
-                              className={active ? "is-selected" : ""}
-                            >
-                              <th scope="row">
-                                {tier.tier}
-                                <span>
-                                  {tier.name} · {tier.fileSize}
-                                </span>
-                              </th>
-                              <td>
-                                <strong>Minimum: {tier.minimum}</strong>
-                                <span>{tier.resources}</span>
-                              </td>
-                              <td>{tier.quality}</td>
-                              <td className="model-guide__action">
-                                {isPulling ? (
-                                  <div className="model-guide__progress">
-                                    <div className="progress-bar">
-                                      <div
-                                        className="progress-bar__fill"
-                                        style={{ width: `${percent}%` }}
-                                      />
-                                    </div>
-                                    <div className="model-guide__progress-row">
-                                      <span className="progress-bar__label">
-                                        {progress.status === "success"
-                                          ? "Finalising…"
-                                          : progress.bytesTotal > 0
-                                            ? `${percent}%`
-                                            : progress.status}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className="link-button"
-                                        onClick={() => cancelPull(tier.id)}
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : installed ? (
-                                  <div className="model-guide__installed">
-                                    <span className="model-status is-installed">
-                                      <Check size={12} strokeWidth={2.4} />
-                                      Installed
-                                    </span>
-                                    {!active ? (
-                                      <button
-                                        type="button"
-                                        className="link-button"
-                                        onClick={() =>
-                                          update("cleanupModel", tier.id)
-                                        }
-                                      >
-                                        Use
-                                      </button>
-                                    ) : null}
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="row-download-button"
-                                    onClick={() => startOllamaPull(tier.id)}
-                                  >
-                                    <Download size={12} strokeWidth={2} />
-                                    Install
-                                  </button>
-                                )}
-                                {error ? (
-                                  <p className="model-guide__error">{error}</p>
-                                ) : null}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p>
-                    Runs `ollama pull` in the background. Files are stored inside
-                    Ollama's own model folder and run fully offline afterwards.
-                    Installing does not select a model; choose <strong>Use</strong> after
-                    the download finishes.
-                  </p>
-                </details>
-              );
-            })()}
-          </div>
-          ) : null}
-          <SettingRow
-            label="Correction window"
-            description="Scribe holds the complete utterance until you stop, then types only the resolved wording."
-          >
-            <span className="fixed-setting">Until shortcut release</span>
-          </SettingRow>
-          <SettingRow
-            label="Use nearby text"
-            description={
-              settings.cleanupProvider === "gemini"
-                ? "Optional. Selected or nearby editor text is sent to Gemini with your transcript. It stays off until you enable it."
-                : "Optional. Scribe can use selected text or nearby conversation locally. It stays off until you enable it."
-            }
-          >
-            <Switch
-              checked={settings.scribeContextEnabled}
-              onChange={(checked) => update("scribeContextEnabled", checked)}
-              label="Use nearby text in Scribe"
-            />
-          </SettingRow>
-          <div className="model-setting style-profile-setting">
-            <SettingRow
-              label="Writing style"
-              description="Scribe can keep separate, local writing preferences for each recognized app. Only aggregate choices are saved — never your text."
-            >
-              <select
-                value={styleTarget}
-                aria-label="App writing style"
-                onChange={(event) => setStyleTarget(event.target.value as TargetApp)}
-              >
-                {styleTargets.map((target) => (
-                  <option key={target.value} value={target.value}>{target.label}</option>
-                ))}
-              </select>
-            </SettingRow>
-            <details className="model-guide style-profile-guide">
-              <summary>
-                Adjust {styleTargets.find((target) => target.value === styleTarget)?.label ?? "app"} style
-                {selectedStyleProfile.learnedSamples > 0
-                  ? ` · learned from ${selectedStyleProfile.learnedSamples} accepted ${selectedStyleProfile.learnedSamples === 1 ? "draft" : "drafts"}`
-                  : " · using defaults"}
-              </summary>
-              <div className="style-profile-grid">
-                <fieldset className="style-profile-field style-profile-tone">
-                  <legend>Tone</legend>
-                  <div className="style-tone-selector">
-                    {toneOptions.map((option) => (
-                      <button
-                        type="button"
-                        key={option.value}
-                        className={
-                          selectedStyleProfile.tone === option.value
-                            ? "is-selected"
-                            : undefined
-                        }
-                        aria-pressed={selectedStyleProfile.tone === option.value}
-                        onClick={() => updateStyleProfile("tone", option.value)}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-                <label>Length<select value={selectedStyleProfile.length} onChange={(event) => updateStyleProfile("length", event.target.value as StyleProfile["length"])}><option value="brief">Brief</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option></select></label>
-                <label>Greeting<select value={selectedStyleProfile.greeting} onChange={(event) => updateStyleProfile("greeting", event.target.value as StyleProfile["greeting"])}><option value="auto">Automatic</option><option value="always">Include</option><option value="never">Skip</option></select></label>
-                <label>Sign-off<select value={selectedStyleProfile.signOff} onChange={(event) => updateStyleProfile("signOff", event.target.value as StyleProfile["signOff"])}><option value="auto">Automatic</option><option value="always">Include</option><option value="never">Skip</option></select></label>
-                <label>Contractions<select value={selectedStyleProfile.contractions} onChange={(event) => updateStyleProfile("contractions", event.target.value as StyleProfile["contractions"])}><option value="auto">Automatic</option><option value="always">Prefer</option><option value="never">Avoid</option></select></label>
-                <label>Structure<select value={selectedStyleProfile.structure} onChange={(event) => updateStyleProfile("structure", event.target.value as StyleProfile["structure"])}><option value="auto">Automatic</option><option value="paragraphs">Paragraphs</option><option value="bullets">Bullets</option></select></label>
-              </div>
-              <div className="style-profile-footer">
-                <span>Changes stay in Quill settings on this device.</span>
-                <button
-                  type="button"
-                  className="link-button"
-                  disabled={!settings.styleProfiles.some((profile) => profile.targetApp === styleTarget)}
-                  onClick={resetStyleProfile}
-                >
-                  Reset this app
-                </button>
-              </div>
-            </details>
-          </div>
-        </div>
-
-        {settings.cleanupProvider === "gemini" ? (
-          <p className="safety-copy">
-            {settings.transcriptionProvider === "gemini"
-              ? "Gemini transcription sends audio to Google after release. Scribe cleanup may then send the transcript and selected context through the same safety contract and review step."
-              : "Scribe sends transcript text — not audio — to Gemini with the same safety contract and review step used for local models."}
-          </p>
-        ) : settings.cleanupProvider === "disabled" ? (
-          <p className="safety-copy">Scribe cleanup is off. Dictation remains available.</p>
-        ) : (
-        <p className="safety-copy">
-          Scribe forwards the raw transcript to your local LLM with a strict "polish,
-          don't invent" prompt. The model fixes tone, punctuation, mishearings, and
-          self-corrections but must preserve every specific fact you said. Runs
-          entirely on your machine — nothing leaves this device.
-        </p>
-        )}
-      </section>
+      <PreviousModel />
     </div>
   );
 }

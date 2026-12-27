@@ -12,19 +12,18 @@ function tapButtons(node: ReactNode): ReactElement<{ children?: ReactNode; onCli
   return node.type === "button" && node.props.children === "Tap" ? [node] : tapButtons(node.props.children);
 }
 
-it("switches both Mac modes to Tap while preserving their keys", () => {
+it("switches the single Mac shortcut to Tap without rebinding it", () => {
   vi.stubGlobal("window", { location: { search: "?platform=mac" } });
   const settings = { ...defaultSettings, dictationHotkey: macShortcutPreset("dictation", "apple-fn"), scribeHotkey: macShortcutPreset("scribe", "apple-fn") };
   const onHotkey = vi.fn();
   const buttons = tapButtons(GeneralView({ ...transcription, settings, update: vi.fn(), onHotkey, onPreview: vi.fn() }));
-  expect(buttons).toHaveLength(2);
+  expect(buttons).toHaveLength(1);
   for (const button of buttons) {
     expect(button.props.disabled).not.toBe(true);
     button.props.onClick!();
   }
   expect(onHotkey.mock.calls).toEqual([
     ["dictation", { ...settings.dictationHotkey, behavior: "tap-to-lock" }],
-    ["scribe", { ...settings.scribeHotkey, behavior: "tap-to-lock" }],
   ]);
 });
 
@@ -38,7 +37,10 @@ it.each(["apple-fn", "no-fn"] as const)("offers %s presets with both Hold and Ta
     update={vi.fn()} onHotkey={vi.fn()} onPreview={vi.fn()}
   />);
   expect(html).toContain('aria-label="Dictation shortcut preset"');
-  expect(html).toContain('aria-label="Scribe shortcut preset"');
+  expect(html).not.toContain("Scribe");
+  expect(html).toContain("Live preview");
+  expect(html).toContain("Clean up speech");
+  expect(html).toContain("Undo cleanup");
   expect(html).not.toContain('disabled="">Tap');
   expect(html).toContain("Do Nothing");
   expect(html).toContain("No Fn");

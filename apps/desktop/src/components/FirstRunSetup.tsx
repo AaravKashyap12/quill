@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Download, PenLine, RotateCcw } from "lucide-react";
+import { AlertCircle, Check, Download, RotateCcw } from "lucide-react";
 import type { AppSettings } from "../types";
 
 export interface SpeechSetupState {
@@ -12,10 +12,8 @@ export interface SpeechSetupState {
 interface FirstRunSetupProps {
   speechProvider: AppSettings["transcriptionProvider"];
   speech: SpeechSetupState;
-  showScribeSetup: boolean;
-  onOpenVoice: (target: "speech" | "scribe") => void;
+  onOpenVoice: () => void;
   onRetrySpeech: () => void;
-  onDismissScribe: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -33,13 +31,11 @@ function progressPercent(speech: SpeechSetupState): number {
 export function FirstRunSetup({
   speechProvider,
   speech,
-  showScribeSetup,
   onOpenVoice,
   onRetrySpeech,
-  onDismissScribe,
 }: FirstRunSetupProps) {
   const speechNeedsAttention = speech.phase !== "ready";
-  if (!speechNeedsAttention && !showScribeSetup) return null;
+  if (!speechNeedsAttention) return null;
 
   const percent = progressPercent(speech);
   const downloading = speech.phase === "downloading";
@@ -51,7 +47,7 @@ export function FirstRunSetup({
       <div className="first-run-setup__heading">
         <div>
           <h2 id="first-run-title">Let’s get Quill ready.</h2>
-          <p>Dictation sets itself up. Scribe is optional.</p>
+          <p>Choose a transcription provider to start dictating.</p>
         </div>
         <span>On this device</span>
       </div>
@@ -108,10 +104,10 @@ export function FirstRunSetup({
             ) : null}
             {failed ? (
               <div className="setup-step__actions">
-                <button className="primary-button compact" type="button" onClick={speechProvider === "local" ? onRetrySpeech : () => onOpenVoice("speech")}>
+                <button className="primary-button compact" type="button" onClick={speechProvider === "local" ? onRetrySpeech : onOpenVoice}>
                   <RotateCcw size={13} /> {speechProvider === "apple" ? "Open Voice" : cloudSpeech ? "Connect speech provider" : "Retry download"}
                 </button>
-                <button className="link-button" type="button" onClick={() => onOpenVoice("speech")}>
+                <button className="link-button" type="button" onClick={onOpenVoice}>
                   Voice settings
                 </button>
               </div>
@@ -119,36 +115,6 @@ export function FirstRunSetup({
           </div>
         </div>
 
-        {showScribeSetup ? (
-          <div className="setup-step">
-            <span className="setup-step__icon is-scribe" aria-hidden="true">
-              <PenLine size={17} />
-            </span>
-            <div className="setup-step__body">
-              <div className="setup-step__title-row">
-                <strong>Scribe</strong>
-                <span>Optional</span>
-              </div>
-              <p>
-                Choose TurboSpeak 1.7B for speed (8 GB RAM minimum) or Qwen 2.5
-                7B for stronger corrections (16 GB RAM minimum). Nothing is
-                selected automatically.
-              </p>
-              <div className="setup-step__actions">
-                <button
-                  className="primary-button compact"
-                  type="button"
-                  onClick={() => onOpenVoice("scribe")}
-                >
-                  Set up Scribe
-                </button>
-                <button className="link-button" type="button" onClick={onDismissScribe}>
-                  Not now
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
       </div>
     </section>
   );

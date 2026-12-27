@@ -3,9 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { defaultSettings } from "../defaults";
 import {
-  cleanupModelLabel,
-  cleanupTiers,
-  emptyStyleProfile,
   modelsForLanguage,
   preferredModelForLanguage,
   VoiceView,
@@ -18,11 +15,16 @@ describe("Transcription controls", () => {
     savedSettings,
     update: () => {},
     onSelectFluid: () => {},
-    providers: [],
     cloudStatuses: [],
-    onDetectProviders: async () => {},
     onCloudStatusChange: async () => {},
   };
+
+  it("keeps older cleanup preferences out of the transcription picker", () => {
+    const settings = { ...savedSettings, cleanupProvider: "gemini" as const };
+    const html = renderToStaticMarkup(createElement(VoiceView, { ...props, settings, savedSettings: settings }));
+    expect(html).toContain("Groq connection");
+    expect(html).not.toMatch(/Scribe|Cleanup provider|Writing style|Gemini connection/);
+  });
 
   it("offers an optional Fluid download from the current cloud setup on a supported Mac", () => {
     const html = renderToStaticMarkup(createElement(VoiceView, { ...props, fluidSupported: true }));
@@ -97,31 +99,5 @@ describe("Whisper model filtering", () => {
         "large-v3-turbo",
       ]).id,
     ).toBe("large-v3-turbo");
-  });
-});
-
-describe("Scribe cleanup choices", () => {
-  it("creates an editable per-app profile without storing writing samples", () => {
-    const profile = emptyStyleProfile("slack");
-
-    expect(profile).toMatchObject({
-      targetApp: "slack",
-      tone: "adaptive",
-      length: "balanced",
-      learnedSamples: 0,
-    });
-    expect(JSON.stringify(profile)).not.toContain("acceptedText");
-  });
-
-  it("offers only the two evaluated recommendations with explicit requirements", () => {
-    expect(cleanupTiers.map((tier) => tier.name)).toEqual([
-      "TurboSpeak 1.7B",
-      "Qwen 2.5 7B",
-    ]);
-    expect(cleanupTiers.every((tier) => tier.minimum && tier.resources)).toBe(true);
-  });
-
-  it("uses a readable label for TurboSpeak's Hugging Face model id", () => {
-    expect(cleanupModelLabel(cleanupTiers[0].id)).toBe("TurboSpeak 1.7B");
   });
 });

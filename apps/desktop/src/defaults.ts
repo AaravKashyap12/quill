@@ -25,6 +25,8 @@ export const defaultSettings: AppSettings = {
   cleanupBaseUrl: "http://127.0.0.1:11434",
   trailingBufferMs: 1500,
   launchAtStartup: false,
+  smartDictation: true,
+  livePreview: true,
   keepRecoveryAudio: true,
   dictionary: [],
   dismissedSuggestions: [],
