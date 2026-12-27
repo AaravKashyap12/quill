@@ -127,6 +127,11 @@ pub struct StyleProfile {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub dictation_hotkey: HotkeyConfig,
+    #[serde(default = "enabled")]
+    pub smart_dictation: bool,
+    #[serde(default = "enabled")]
+    pub live_preview: bool,
+    // Kept for old settings files and downgrade compatibility. Never bound.
     pub scribe_hotkey: HotkeyConfig,
     #[serde(default)]
     pub audio_input_device: Option<String>,
@@ -159,6 +164,10 @@ pub struct AppSettings {
     pub style_profiles: Vec<StyleProfile>,
 }
 
+fn enabled() -> bool {
+    true
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         #[cfg(target_os = "macos")]
@@ -189,6 +198,8 @@ impl Default for AppSettings {
         );
         Self {
             dictation_hotkey,
+            smart_dictation: true,
+            live_preview: true,
             scribe_hotkey,
             audio_input_device: None,
             whisper_model: "base.en".into(),
@@ -368,6 +379,8 @@ mod tests {
         // Releases that offered simulated typing persisted this field. It is
         // intentionally ignored now that clipboard paste is the only path.
         value["injectionMode"] = serde_json::json!("keystrokes");
+        value.as_object_mut().unwrap().remove("smartDictation");
+        value.as_object_mut().unwrap().remove("livePreview");
         value.as_object_mut().unwrap().remove("dictionary");
         value
             .as_object_mut()
@@ -393,6 +406,7 @@ mod tests {
             .remove("scribeContextEnabled");
         value.as_object_mut().unwrap().remove("styleProfiles");
         let restored: AppSettings = serde_json::from_value(value).unwrap();
+        assert!(restored.smart_dictation && restored.live_preview);
         assert!(restored.dictionary.is_empty());
         assert!(restored.dismissed_suggestions.is_empty());
         assert_eq!(restored.default_register, Register::Generic);

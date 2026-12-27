@@ -6,6 +6,7 @@ use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
 use core_foundation::string::{CFString, CFStringRef};
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicIsize, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 #[path = "macos_tracking.rs"]
@@ -54,6 +55,7 @@ const KEY_V: CGKeyCode = 9;
 pub struct InsertionTarget {
     process_id: i32,
     focus: EditorFocus<AxElement>,
+    paste_start: std::sync::Arc<AtomicIsize>,
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -82,6 +84,7 @@ extern "C" {
     ) -> AXError;
     fn CFGetTypeID(value: CFTypeRef) -> CFTypeID;
     fn CFStringGetTypeID() -> CFTypeID;
+    fn AXValueCreate(kind: i32, value: *const c_void) -> AXValueRef;
     fn AXValueGetType(value: AXValueRef) -> i32;
     fn AXValueGetValue(value: AXValueRef, value_type: i32, value_ptr: *mut c_void) -> bool;
     fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
@@ -168,7 +171,11 @@ fn capture_frontmost(wait: bool) -> Result<InsertionTarget> {
             "The focused application changed. Focus your text field and try again."
         ));
     }
-    Ok(InsertionTarget { process_id, focus })
+    Ok(InsertionTarget {
+        process_id,
+        focus,
+        paste_start: std::sync::Arc::new(AtomicIsize::new(-1)),
+    })
 }
 
 unsafe fn copy_attribute(element: AXUIElementRef, name: &str) -> Option<CFTypeRef> {
@@ -192,6 +199,86 @@ unsafe fn copy_string_attribute(element: AXUIElementRef, name: &str) -> Option<S
 unsafe fn focused_element(target: &InsertionTarget) -> Option<AXUIElementRef> {
     CFRetain(target.focus.editor.0);
     Some(target.focus.editor.0)
+}
+
+pub fn paste_to_target(target: &InsertionTarget) -> Result<()> {
+    let start = unsafe { selected_range(target.focus.editor.0) }.map_or(-1, |r| r.location);
+    target.paste_start.store(start, AtomicOrdering::Relaxed);
+    if !target_is_foreground(target) {
+        return Err(anyhow!("Editor focus changed before paste."));
+    }
+    paste()
+}
+
+fn at_pasted_text(start: isize, length: isize, caret: NativeCFRange) -> bool {
+    start >= 0 && caret.length == 0 && start.checked_add(length) == Some(caret.location)
+}
+
+// Never send a global undo or backspaces. Some Electron fields don't expose
+// writable ranges. In that case leave the editor alone and offer Copy original.
+pub fn restore_original(target: &InsertionTarget, inserted: &str, original: &str) -> bool {
+    if !target_is_foreground(target) || inserted.trim().is_empty() {
+        return false;
+    }
+    let editor = target.focus.editor.0;
+    let units = inserted.encode_utf16().count() as isize;
+    unsafe {
+        let Some(caret) = selected_range(editor) else {
+            return false;
+        };
+        if !at_pasted_text(
+            target.paste_start.load(AtomicOrdering::Relaxed),
+            units,
+            caret,
+        ) {
+            return false;
+        }
+        let Ok(Some(ctx)) = capture_editor_context(target, inserted.chars().count() as i32) else {
+            return false;
+        };
+        if ctx.surrounding_before.as_deref() != Some(inserted) {
+            return false;
+        }
+        let range = NativeCFRange {
+            location: caret.location - units,
+            length: units,
+        };
+        let select = |r: &NativeCFRange| {
+            let value = AXValueCreate(AX_VALUE_CF_RANGE_TYPE, std::ptr::from_ref(r).cast());
+            if value.is_null() {
+                return false;
+            }
+            let status = AXUIElementSetAttributeValue(
+                editor,
+                CFString::new("AXSelectedTextRange").as_concrete_TypeRef(),
+                value,
+            );
+            CFRelease(value);
+            status == AX_ERROR_SUCCESS
+        };
+        if !target_is_foreground(target) || !select(&range) {
+            return false;
+        }
+        let unchanged = || {
+            selected_range(editor)
+                .is_some_and(|r| r.location == range.location && r.length == range.length)
+        };
+        if unchanged()
+            && target_is_foreground(target)
+            && copy_string_attribute(editor, "AXSelectedText").as_deref() == Some(inserted)
+            && AXUIElementSetAttributeValue(
+                editor,
+                CFString::new("AXSelectedText").as_concrete_TypeRef(),
+                CFString::new(original).as_CFTypeRef(),
+            ) == AX_ERROR_SUCCESS
+        {
+            return true;
+        }
+        if unchanged() {
+            select(&caret);
+        }
+        false
+    }
 }
 
 unsafe fn selected_range(element: AXUIElementRef) -> Option<NativeCFRange> {
@@ -808,6 +895,18 @@ pub fn paste() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_requires_the_original_paste_position_even_for_identical_text() {
+        let caret = NativeCFRange {
+            location: 9,
+            length: 0,
+        };
+        assert!(at_pasted_text(5, 4, caret));
+        assert!(!at_pasted_text(1, 4, caret));
+        assert!(!at_pasted_text(-1, 10, caret));
+        assert!(!at_pasted_text(5, 4, NativeCFRange { length: 2, ..caret }));
+    }
 
     struct ColdEditor {
         enabled: usize,

@@ -151,6 +151,17 @@ impl AudioCapture {
         })
     }
 
+    // Copy only a short tail under the capture lock. Full audio stays available
+    // for the final pass and the separate recovery checkpoint.
+    pub fn preview(&self) -> Result<AudioSnapshot> {
+        let source = {
+            let samples = self.sample_buffer()?;
+            let limit = self.source_sample_rate as usize * 12;
+            samples[samples.len().saturating_sub(limit)..].to_vec()
+        };
+        Ok(self.resampled(source))
+    }
+
     pub fn snapshot(&self) -> Result<AudioSnapshot> {
         let source = self.sample_buffer()?.clone();
         Ok(self.resampled(source))
@@ -353,6 +364,24 @@ pub fn pcm16_wav(samples: &[f32]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_is_bounded_and_never_consumes_the_final_recording() {
+        let mut samples = vec![0.25; 13 * WHISPER_SAMPLE_RATE as usize];
+        samples[..WHISPER_SAMPLE_RATE as usize].fill(0.5);
+        let mut capture = AudioCapture {
+            stream: None,
+            samples: Arc::new(Mutex::new(samples.clone())),
+            visual_levels: Default::default(),
+            source_sample_rate: WHISPER_SAMPLE_RATE,
+            error: Default::default(),
+            device_name: "test".into(),
+        };
+        let preview = capture.preview().unwrap();
+        assert_eq!(preview.duration_ms, 12_000);
+        assert!(preview.samples.iter().all(|s| *s == 0.25));
+        assert_eq!(capture.finish().unwrap().samples, samples);
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

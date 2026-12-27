@@ -3,6 +3,7 @@ mod asr;
 mod audio;
 mod cleanup;
 mod credentials;
+mod dictation;
 mod dictionary;
 mod downloads;
 mod fluid;
@@ -23,6 +24,7 @@ mod settings;
 mod streaming;
 mod system_profile;
 mod transcription;
+mod undo;
 
 use crate::model::{AppSettings, Mode, ProviderStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -177,29 +179,14 @@ fn save_settings(
 ) -> Result<(), String> {
     settings.cap_dismissed_suggestions();
     settings.normalize_backend_for_platform();
-    // Capture whether cleanup-affecting or autostart fields changed, so we can
-    // rewarm the LLM / update the OS autostart entry only when needed.
-    let (should_rewarm, autostart_changed) = state
+    let autostart_changed = state
         .settings
         .read()
-        .map(|current| {
-            let rewarm = current.cleanup_model != settings.cleanup_model
-                || current.cleanup_provider != settings.cleanup_provider
-                || current.cleanup_base_url != settings.cleanup_base_url;
-            let autostart = current.launch_at_startup != settings.launch_at_startup;
-            (rewarm, autostart)
-        })
-        .unwrap_or((true, true));
-
+        .map(|current| current.launch_at_startup != settings.launch_at_startup)
+        .unwrap_or(true);
     crate::settings::save(&settings).map_err(|error| error.to_string())?;
     if let Ok(mut current) = state.settings.write() {
         *current = settings.clone();
-    }
-    if should_rewarm {
-        let warmup_settings = settings.clone();
-        tauri::async_runtime::spawn(async move {
-            cleanup::warm_up(warmup_settings).await;
-        });
     }
     if autostart_changed {
         apply_autostart(&app, settings.launch_at_startup);
@@ -476,12 +463,33 @@ fn overlay_position(
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Open Quill", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Quill", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let copy = MenuItem::with_id(
+        app,
+        "copy-original",
+        "Copy original dictation",
+        true,
+        None::<&str>,
+    )?;
+    #[cfg(target_os = "macos")]
+    let undo = MenuItem::with_id(app, "undo-cleanup", "Undo cleanup", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show,
+            #[cfg(target_os = "macos")]
+            &undo,
+            &copy,
+            &quit,
+        ],
+    )?;
     let mut builder = TrayIconBuilder::new()
         .tooltip("Quill — local voice dictation")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => show_main_window(app),
+            "copy-original" => undo::copy(app),
+            #[cfg(target_os = "macos")]
+            "undo-cleanup" => undo::restore(app),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -492,7 +500,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                if button_state == tauri::tray::MouseButtonState::Up {
+                if !cfg!(target_os = "macos") && button_state == tauri::tray::MouseButtonState::Up {
                     show_main_window(tray.app_handle());
                 }
             }
@@ -671,6 +679,7 @@ pub fn run() {
             _log_guard: log_guard,
         })
         .manage(review::ReviewStore::default())
+        .manage(undo::LastEdit::default())
         .manage(app_updates::PendingUpdate::default())
         .manage(managed_session_control)
         .manage(downloads::DownloadState::default())
@@ -758,19 +767,6 @@ pub fn run() {
                     }
                 }
             }
-
-            // Warm the cleanup model in the background so the first Scribe
-            // call after startup doesn't wait 10–40s for the model to load.
-            // 2s delay lets the UI paint and settings settle first.
-            let warmup_settings = Arc::clone(&warmup_settings);
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                let snapshot = match warmup_settings.read() {
-                    Ok(guard) => guard.clone(),
-                    Err(_) => return,
-                };
-                cleanup::warm_up(snapshot).await;
-            });
 
             Ok(())
         })
